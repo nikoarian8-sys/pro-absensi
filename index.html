@@ -94,10 +94,10 @@ const TYPES = [
   { key: 'Pulang', icon: '🏠', label: 'Absen Pulang' },
 ];
 const $ = id => document.getElementById(id);
-let offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
+let thumb = null, offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
 
 // ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
-const API_URL = 'https://script.google.com/macros/s/AKfycbxDOFtTZwgIEgOqG-BFWv_G4BxnbJRwz4a5JgOJHb3ANWLWezs2RCh_owsAiC6zUm-Xag/exec';
+const API_URL = 'PASTE_URL_WEB_APP_DI_SINI';
 // ====================================================================
 async function run(action, ...args) {
   if (API_URL.indexOf('https://') !== 0) throw new Error('API_URL belum diisi di file ini.');
@@ -173,6 +173,21 @@ function startCapture(type) {
   gpsPromise = getGps();          // start GPS while the camera is open
   $('cam').value = '';
   $('cam').click();                // must stay inside the tap handler
+}
+
+// Small copy of the stamped photo for the "Laporan Foto" sheet
+function makeThumb(dataUrl) {
+  return new Promise(res => {
+    const i = new Image();
+    i.onload = () => {
+      const W = 360, H = Math.round(i.naturalHeight * W / i.naturalWidth);
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      c.getContext('2d').drawImage(i, 0, 0, W, H);
+      res(c.toDataURL('image/jpeg', 0.72));
+    };
+    i.onerror = () => res(null);
+    i.src = dataUrl;
+  });
 }
 
 function loadImg(file) {
@@ -280,6 +295,7 @@ $('cam').addEventListener('change', async () => {
       timeStr: fmtTime(d), dateStr: fmtDate(d),
       lat: geo.lat, lng: geo.lng, acc: geo.acc, address: geo.address,
     });
+    thumb = await makeThumb(stamped);
     $('previewImg').src = stamped;
     $('locInfo').textContent = geo.lat ? (geo.address || (geo.lat.toFixed(5) + ', ' + geo.lng.toFixed(5))) : (geo.error || '');
     $('preview').classList.remove('hidden');
@@ -298,7 +314,7 @@ $('send').onclick = async () => {
     const r = await run('submitAttendance', {
       name: $('name').value, pin: $('pin').value, type: currentType,
       lat: geo.lat || '', lng: geo.lng || '', acc: geo.acc || '', address: geo.address || '',
-      image: stamped, ua: navigator.userAgent,
+      image: stamped, thumb: thumb, ua: navigator.userAgent,
     });
     $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden');
     const kind = /Terlambat|Cepat|Luar/.test(r.status) ? 'warn' : 'ok';
