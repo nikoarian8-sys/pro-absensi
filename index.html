@@ -2,15 +2,24 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#A5011A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Absensi PRO">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
 <title>Absensi</title>
 <style>
-  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#6b7280; --pri:#0f766e; --warn:#b45309; --err:#b91c1c; --ok:#15803d; --line:#e5e7eb; }
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#6b7280; --pri:#A5011A; --pri-dark:#7A0013; --warn:#b45309; --err:#b91c1c; --ok:#15803d; --line:#e5e7eb; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
-  .app { max-width:480px; margin:0 auto; padding:16px 16px 40px; }
-  header { background:var(--pri); color:#fff; border-radius:16px; padding:18px; text-align:center; margin-bottom:14px; }
-  #company { font-size:14px; opacity:.9; letter-spacing:.3px; }
+  .app { max-width:480px; margin:0 auto; padding:calc(16px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom)); }
+  header { background:linear-gradient(160deg,var(--pri),var(--pri-dark)); color:#fff; border-radius:16px; padding:18px; text-align:center; margin-bottom:14px; }
+  #company { font-size:13px; opacity:.85; letter-spacing:.3px; }
+  .logo { height:44px; max-width:70%; object-fit:contain; display:block; margin:0 auto 6px; }
   .clock { font-size:48px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; margin:6px 0 2px; }
   #today { font-size:14px; opacity:.9; }
   .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
@@ -19,6 +28,7 @@
   .btns { display:grid; gap:10px; }
   .tbtn { display:flex; align-items:center; gap:14px; width:100%; padding:14px 16px; border-radius:12px; border:2px solid var(--pri); background:#fff; color:var(--ink); font-size:17px; text-align:left; cursor:pointer; }
   .tbtn .ic { font-size:26px; }
+  .tbtn:not(.done):active { background:#fdf2f3; }
   .tbtn .t { font-weight:700; display:block; }
   .tbtn .s { font-size:13px; color:var(--muted); }
   .tbtn.done { border-color:var(--line); background:#f9fafb; cursor:default; }
@@ -43,6 +53,7 @@
 <body>
 <div class="app">
   <header>
+    <img id="logo" class="logo" alt="PRO" src="logo-white.png" onerror="this.onerror=function(){this.style.display='none'};this.src='https://www.profoods.id/assets/img/logo-white.png'">
     <div id="company">Absensi</div>
     <div id="clock" class="clock">--:--:--</div>
     <div id="today">&nbsp;</div>
@@ -86,7 +97,7 @@ const $ = id => document.getElementById(id);
 let offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
 
 // ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
-const API_URL = 'https://script.google.com/macros/s/AKfycbxDOFtTZwgIEgOqG-BFWv_G4BxnbJRwz4a5JgOJHb3ANWLWezs2RCh_owsAiC6zUm-Xag/exec';
+const API_URL = 'PASTE_URL_WEB_APP_DI_SINI';
 // ====================================================================
 async function run(action, ...args) {
   if (API_URL.indexOf('https://') !== 0) throw new Error('API_URL belum diisi di file ini.');
@@ -136,12 +147,21 @@ async function loadStatus() {
   renderButtons();
 }
 
+function locHelp() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  return ios
+    ? '<b>Izin lokasi ditolak.</b><br>1. Buka <b>Pengaturan → Privasi & Keamanan → Layanan Lokasi</b>, pastikan <b>AKTIF</b>.<br>' +
+      '2. Di daftar yang sama, buka <b>Situs Web Safari</b> → pilih <b>Saat Menggunakan App</b>.<br>' +
+      '3. Kembali ke sini, tekan tombol absen lagi dan pilih <b>Izinkan</b>.'
+    : '<b>Izin lokasi ditolak.</b><br>Ketuk ikon di kiri alamat situs → <b>Izin / Setelan situs</b> → <b>Lokasi: Izinkan</b>. Pastikan GPS/Lokasi HP aktif, lalu coba lagi.';
+}
+
 function getGps() {
   return new Promise(res => {
     if (!navigator.geolocation) return res({ error: 'Perangkat tidak mendukung GPS.' });
     navigator.geolocation.getCurrentPosition(
       p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
-      e => res({ error: e.code === 1 ? 'Izin lokasi ditolak. Aktifkan izin Lokasi untuk browser ini.' : 'Lokasi tidak didapat (' + (e.message || 'GPS') + ').' }),
+      e => res({ error: e.code === 1 ? locHelp() : 'Lokasi tidak didapat (' + (e.message || 'GPS') + '). Coba lagi di tempat terbuka.' }),
       { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   });
 }
@@ -164,6 +184,17 @@ function loadImg(file) {
   });
 }
 
+function roundRect(x, l, t, w, h, r) {
+  x.beginPath(); x.moveTo(l + r, t); x.arcTo(l + w, t, l + w, t + h, r); x.arcTo(l + w, t + h, l, t + h, r);
+  x.arcTo(l, t + h, l, t, r); x.arcTo(l, t, l + w, t, r); x.closePath();
+}
+// Logo for the photo stamp: must be in the same repo (logo-white.png) so the photo can be saved
+const logoPromise = new Promise(res => {
+  const i = new Image();
+  i.onload = () => res(i); i.onerror = () => res(null);
+  i.src = 'logo-white.png';
+});
+
 function wrap(ctx, text, maxW) {
   const words = String(text).split(/\s+/), lines = []; let line = '';
   words.forEach(w => {
@@ -184,7 +215,9 @@ async function stamp(file, info) {
   x.drawImage(img, 0, 0, w, h);
 
   const u = Math.min(w, h) / 100, pad = 4 * u, font = 'Roboto, "Helvetica Neue", Arial, sans-serif';
-  const small = 3.4 * u, lh = 4.6 * u, maxW = w - pad * 2;
+  const logo = info.logo, logoH = 7 * u;
+  const logoW = logo ? Math.min(26 * u, logo.naturalWidth * logoH / logo.naturalHeight) : 0;
+  const small = 3.4 * u, lh = 4.6 * u, maxW = w - pad * 2 - (logo ? logoW + 3 * u : 0);
   x.font = '500 ' + small + 'px ' + font;
   let lines = [info.name];
   if (info.address) lines = lines.concat(wrap(x, info.address, maxW).slice(0, 3));
@@ -202,20 +235,28 @@ async function stamp(file, info) {
   x.fillText(info.timeStr, pad, top + bigH);
   const tw = x.measureText(info.timeStr).width;
 
-  x.shadowBlur = 0; x.fillStyle = '#FFC107';
+  x.shadowBlur = 0; x.fillStyle = '#E3102F';
   x.fillRect(pad + tw + 2.2 * u, top + 1.2 * u, 0.8 * u, bigH - 0.6 * u);
   x.shadowBlur = u;
   const x2 = pad + tw + 5 * u;
   x.fillStyle = '#fff'; x.font = '500 ' + (4 * u) + 'px ' + font;
   x.fillText(info.dateStr, x2, top + 5 * u);
-  x.fillStyle = '#FFC107'; x.font = '700 ' + (4.6 * u) + 'px ' + font;
-  x.fillText('ABSEN ' + info.type.toUpperCase(), x2, top + 11 * u);
+  x.font = '700 ' + (4 * u) + 'px ' + font;
+  const label = 'ABSEN ' + info.type.toUpperCase(), lw = x.measureText(label).width;
+  x.shadowBlur = 0; x.fillStyle = '#A5011A';
+  roundRect(x, x2, top + 6.6 * u, lw + 3 * u, 5.6 * u, 1.2 * u); x.fill();
+  x.fillStyle = '#fff'; x.fillText(label, x2 + 1.5 * u, top + 10.9 * u);
+  x.shadowBlur = u;
 
   x.fillStyle = '#fff';
   lines.forEach((t, i) => {
     x.font = (i === 0 ? '700 ' : '400 ') + small + 'px ' + font;
     x.fillText(t, pad, top + bigH + 3 * u + (i + 1) * lh - 1.2 * u);
   });
+  if (logo) {
+    x.shadowBlur = u;
+    x.drawImage(logo, w - pad - logoW, h - pad - logoH + 1.2 * u, logoW, logoH);
+  }
   URL.revokeObjectURL(img.src);
   return c.toDataURL('image/jpeg', 0.78);
 }
@@ -235,7 +276,7 @@ $('cam').addEventListener('change', async () => {
     try { offset = (await run('getServerNow')) - Date.now(); } catch (e) {}
     const d = now();
     stamped = await stamp(file, {
-      name: $('name').value, type: currentType, company: init.company,
+      name: $('name').value, type: currentType, company: init.company, logo: await logoPromise,
       timeStr: fmtTime(d), dateStr: fmtDate(d),
       lat: geo.lat, lng: geo.lng, acc: geo.acc, address: geo.address,
     });
