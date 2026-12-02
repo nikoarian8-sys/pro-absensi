@@ -45,6 +45,12 @@
   .msg.err { background:#fee2e2; color:#7f1d1d; }
   .msg.warn { background:#fef3c7; color:#78350f; }
   .hidden { display:none !important; }
+  .who { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .who .lbl { display:block; font-size:12px; color:var(--muted); font-weight:600; }
+  .who b { font-size:20px; }
+  .badge { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:#15803d; background:#dcfce7; padding:4px 9px; border-radius:999px; white-space:nowrap; }
+  .ibtn { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+  .ibtn svg { width:18px; height:18px; flex:none; }
   .msg .row button { padding:10px; font-size:14px; }
   .histHead { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
   .histHead b { font-size:16px; }
@@ -78,19 +84,27 @@
 
   <div id="msg" class="msg hidden"></div>
 
-  <section class="card">
-    <label for="name">Nama</label>
-    <select id="name"><option value="">Memuat…</option></select>
-    <label for="pin">PIN</label>
-    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN (kosongkan jika tidak ada)">
+  <section class="card hidden" id="whoCard">
+    <div class="who">
+      <div><span class="lbl">Absen sebagai</span><b id="whoName">—</b></div>
+      <span class="badge"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>HP terdaftar</span>
+    </div>
+    <input type="hidden" id="name">
   </section>
 
-  <section class="card" id="btnCard">
+  <section class="card hidden" id="activateCard">
+    <b style="font-size:17px">Aktifkan HP ini</b>
+    <p class="small" id="actText">HP ini belum terdaftar. Scan QR aktivasi dari HRD, atau tempel link/kode aktivasinya di bawah.</p>
+    <input id="actCode" autocomplete="off" autocapitalize="off" placeholder="Link atau kode aktivasi dari HRD">
+    <button class="wide" id="actBtn">Aktifkan</button>
+  </section>
+
+  <section class="card hidden" id="btnCard">
     <div class="btns" id="btns"></div>
     <p class="hint">Tekan tombol, lalu ambil foto selfie. Pastikan GPS/Lokasi aktif.</p>
   </section>
 
-  <section class="card" id="histCard">
+  <section class="card hidden" id="histCard">
     <div class="histHead"><b>Riwayat Absen Saya</b><input id="histMonth" type="month"></div>
     <button id="histBtn" class="wide">Lihat Riwayat</button>
     <div id="histOut"></div>
@@ -117,6 +131,9 @@ const TYPES = [
   { key: 'Pulang', icon: '🏠', label: 'Absen Pulang' },
 ];
 const $ = id => document.getElementById(id);
+const ICON_DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>';
+const ICON_SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2"/></svg>';
+let AUTH = null;
 let lastFile = null, lastHistText = '', lastHistFile = null, thumb = null, offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
 
 // ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
@@ -166,7 +183,7 @@ function renderButtons() {
 async function loadStatus() {
   const name = $('name').value;
   todayStatus = {};
-  if (name) { try { todayStatus = await run('getTodayStatus', name); } catch (e) {} }
+  if (name) { try { todayStatus = await run('getTodayStatus', AUTH); } catch (e) { authFailed(e); } }
   renderButtons();
 }
 
@@ -335,7 +352,7 @@ $('send').onclick = async () => {
   try {
     busy(true, 'Mengirim absen…');
     const r = await run('submitAttendance', {
-      name: $('name').value, pin: $('pin').value, type: currentType,
+      auth: AUTH, type: currentType,
       lat: geo.lat || '', lng: geo.lng || '', acc: geo.acc || '', address: geo.address || '',
       image: stamped, thumb: thumb, ua: navigator.userAgent,
     });
@@ -347,13 +364,14 @@ $('send').onclick = async () => {
     lastFile = await dataUrlToFile(proof, 'Absen_' + r.date + '_' + r.type + '_' + r.name.replace(/\W+/g, '_') + '.jpg');
     msg('<b>Absen ' + r.type + ' berhasil</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status +
       '<br>ID Bukti: <b>' + r.receipt + '</b> · Kode: <b>' + r.sig + '</b>' +
-      '<div class="row"><button class="secondary" id="savePhoto">💾 Simpan Foto</button><button class="secondary" id="sharePhoto">📤 Bagikan</button></div>', kind);
+      '<div class="row"><button class="secondary ibtn" id="savePhoto">' + ICON_DL + 'Simpan Foto</button><button class="secondary ibtn" id="sharePhoto">' + ICON_SHARE + 'Bagikan</button></div>', kind);
     $('savePhoto').onclick = () => saveFile(lastFile);
     $('sharePhoto').onclick = () => shareFile(lastFile);
     stamped = null;
     await loadStatus();
   } catch (e) {
     msg(errText(e), 'err');
+    authFailed(e);
   } finally { busy(false); }
 };
 
@@ -415,7 +433,7 @@ async function loadHistory() {
   if (!name) { msg('Pilih nama terlebih dahulu.', 'err'); return; }
   $('histOut').innerHTML = '<p class="small">Memuat…</p>';
   let server = null, err = '';
-  try { server = await run('getMyHistory', name, $('pin').value, ym); } catch (e) { err = errText(e); }
+  try { server = await run('getMyHistory', AUTH, ym); } catch (e) { err = errText(e); authFailed(e); }
   const local = receipts().filter(r => r.name === name && r.date && r.date.indexOf(ym) === 0);
   renderHistory(name, ym, server, local, err);
 }
@@ -434,7 +452,7 @@ function renderHistory(name, ym, server, local, err) {
   const jam = list.reduce((s, d) => s + (d.jamKerja || 0), 0);
 
   let h = '';
-  if (err) h += '<div class="msg warn" style="margin-top:12px">' + (/PIN/.test(err) ? err + ' Masukkan PIN untuk melihat data server.' : 'Server tidak bisa dihubungi (' + err + ').') + '<br>Menampilkan bukti yang tersimpan di HP ini.</div>';
+  if (err) h += '<div class="msg warn" style="margin-top:12px">' + (/HRD/.test(err) ? err : 'Server tidak bisa dihubungi (' + err + ').') + '<br>Menampilkan bukti yang tersimpan di HP ini.</div>';
   if (localOnly) h += '<div class="msg err" style="margin-top:12px"><b>' + localOnly + ' absen ada di HP tapi tidak ada di server.</b> Tunjukkan ke HRD beserta ID Bukti-nya.</div>';
   h += '<div class="sum"><div><b>' + hadir + '</b>Hari hadir</div><div><b>' + telat + '</b>Terlambat</div><div><b>' + (Math.round(jam * 10) / 10) + '</b>Jam kerja</div></div>';
   if (!list.length) h += '<p class="small">Belum ada absen di bulan ini.</p>';
@@ -450,7 +468,7 @@ function renderHistory(name, ym, server, local, err) {
     h += '</div></div>';
   });
   h += '<div class="legend">✓ tercatat di server &nbsp;·&nbsp; 📱 bukti di HP ini &nbsp;·&nbsp; ⚠ ada di HP tapi tidak di server</div>';
-  h += '<div class="row"><button class="secondary" id="saveHist">💾 Simpan Rekap</button><button class="secondary" id="shareHist">📤 Bagikan</button></div>';
+  h += '<div class="row"><button class="secondary ibtn" id="saveHist">' + ICON_DL + 'Simpan Rekap</button><button class="secondary ibtn" id="shareHist">' + ICON_SHARE + 'Bagikan</button></div>';
   $('histOut').innerHTML = h;
 
   const entries = [];
@@ -509,7 +527,63 @@ async function shareHistory() {
 $('histBtn').onclick = loadHistory;
 $('histMonth').onchange = () => { if ($('histOut').innerHTML) loadHistory(); };
 
-$('name').onchange = () => { store('absen_name', $('name').value); msg(''); $('histOut').innerHTML = ''; loadStatus(); };
+/* ---------- Phone activation ---------- */
+function deviceId() {
+  try {
+    let d = localStorage.getItem('absen_device');
+    if (!d) {
+      d = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2));
+      localStorage.setItem('absen_device', d);
+    }
+    return d;
+  } catch (e) { return ''; }
+}
+function getAuth() { try { return JSON.parse(localStorage.getItem('absen_auth') || 'null'); } catch (e) { return null; } }
+function setAuth(a) { try { a ? localStorage.setItem('absen_auth', JSON.stringify(a)) : localStorage.removeItem('absen_auth'); } catch (e) {} }
+
+function enterApp(a) {
+  AUTH = { token: a.token, device: a.device };
+  $('name').value = a.name; $('whoName').textContent = a.name;
+  ['whoCard', 'btnCard', 'histCard'].forEach(id => $(id).classList.remove('hidden'));
+  $('activateCard').classList.add('hidden');
+  if (/[?&]a=/.test(location.search) && !navigator.standalone) history.replaceState(null, '', location.pathname);
+  loadStatus();
+}
+
+function showActivate(code, note) {
+  AUTH = null;
+  ['whoCard', 'btnCard', 'histCard', 'preview'].forEach(id => $(id).classList.add('hidden'));
+  $('activateCard').classList.remove('hidden');
+  if (code) $('actCode').value = code;
+  const iosBrowser = IS_IOS && !navigator.standalone;
+  $('actText').innerHTML = (note ? '<b>' + note + '</b><br>' : '') + (code
+    ? (iosBrowser
+      ? '<b>iPhone:</b> sebelum menekan Aktifkan, tambahkan dulu ke Layar Utama (tombol <b>Bagikan</b> → <b>Tambah ke Layar Utama</b>), buka dari ikon tersebut, lalu tekan <b>Aktifkan</b> di sana.'
+      : 'Tekan <b>Aktifkan</b> untuk mendaftarkan HP ini. Setelah itu tidak perlu login atau PIN lagi.')
+    : 'HP ini belum terdaftar. Scan QR aktivasi dari HRD, atau tempel link/kode aktivasinya di bawah.');
+}
+
+// Server says the phone is no longer valid (HR reset it, or used elsewhere) → back to activation
+function authFailed(e) {
+  const t = errText(e);
+  if (/tidak berlaku|HP lain|belum terdaftar/.test(t)) { setAuth(null); showActivate('', t); }
+}
+
+$('actBtn').onclick = async () => {
+  let code = $('actCode').value.trim();
+  const m = /[?&]a=([A-Za-z0-9]+)/.exec(code); if (m) code = m[1];
+  if (code.length < 20) { msg('Kode aktivasi tidak lengkap. Salin seluruh link dari HRD.', 'err'); return; }
+  try {
+    busy(true, 'Mendaftarkan HP…');
+    const device = deviceId();
+    if (!device) throw new Error('Browser ini tidak bisa menyimpan data. Matikan mode Private/Incognito.');
+    const r = await run('activateDevice', code, device);
+    const a = { token: code, device: device, name: r.name };
+    setAuth(a); msg('HP berhasil didaftarkan untuk <b>' + r.name + '</b>.', 'ok');
+    enterApp(a);
+  } catch (e) { msg(errText(e), 'err'); }
+  finally { busy(false); }
+};
 
 (async function start() {
   try {
@@ -517,14 +591,12 @@ $('name').onchange = () => { store('absen_name', $('name').value); msg(''); $('h
     offset = init.serverNow - Date.now();
     $('company').textContent = init.company;
     document.title = 'Absensi — ' + init.company;
-    const sel = $('name');
-    sel.innerHTML = '<option value="">— Pilih nama —</option>' + init.staff.map(n => '<option></option>').join('');
-    init.staff.forEach((n, i) => { sel.options[i + 1].value = n; sel.options[i + 1].textContent = n; });
-    const saved = store('absen_name');
-    if (saved && init.staff.indexOf(saved) >= 0) sel.value = saved;
     $('histMonth').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
     tick(); setInterval(tick, 1000);
-    await loadStatus();
+    const code = new URLSearchParams(location.search).get('a');
+    const saved = getAuth();
+    if (saved && (!code || code === saved.token)) enterApp(saved);
+    else showActivate(code || '');
   } catch (e) {
     msg('Gagal memuat: ' + errText(e), 'err');
   }

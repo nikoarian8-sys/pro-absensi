@@ -42,7 +42,7 @@
   <div class="card">
     <b>Cek satu absen (dari foto atau pesan)</b>
     <div class="grid">
-      <div><label>Nama</label><select id="mName"><option value="">Memuat…</option></select></div>
+      <div><label>Nama (persis seperti di foto)</label><input id="mName" placeholder="Novi"></div>
       <div><label>Jenis</label><select id="mType"><option>Masuk</option><option>Istirahat</option><option>Pulang</option></select></div>
       <div><label>ID Bukti</label><input id="mId" placeholder="A261202-BD81F8" autocapitalize="characters"></div>
       <div><label>Jam (HH:mm)</label><input id="mTime" placeholder="08:03" inputmode="numeric"></div>
@@ -101,18 +101,14 @@ async function checkLink() {
 
 $('mBtn').onclick = async () => {
   const e = [$('mId').value.trim().toUpperCase(), $('mTime').value.trim().replace('.', ':'), $('mType').value, $('mSig').value.trim().toUpperCase()];
-  if (!$('mName').value || !e[0] || !e[1] || !e[3]) { $('mOut').innerHTML = '<div class="verdict warn">Lengkapi semua kolom.</div>'; return; }
+  if (!$('mName').value.trim() || !e[0] || !e[1] || !e[3]) { $('mOut').innerHTML = '<div class="verdict warn">Lengkapi semua kolom.</div>'; return; }
   $('mOut').textContent = 'Memeriksa…';
-  try { const r = await run('verifyEntries', $('mName').value, [e]); $('mOut').innerHTML = itemHtml(e, r[0]); }
+  try { const r = await run('verifyEntries', $('mName').value.trim(), [e]); $('mOut').innerHTML = itemHtml(e, r[0]); }
   catch (err) { $('mOut').innerHTML = '<div class="verdict bad">' + esc(err.message) + '</div>'; }
 };
 
 (async () => {
   checkLink();
-  try {
-    const init = await run('getInitData');
-    $('mName').innerHTML = '<option value="">— Pilih —</option>' + init.staff.map(n => '<option>' + esc(n) + '</option>').join('');
-  } catch (e) { $('mName').innerHTML = '<option value="">(gagal memuat)</option>'; }
 })();
 </script>
 </body>
