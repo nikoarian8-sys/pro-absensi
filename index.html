@@ -45,6 +45,23 @@
   .msg.err { background:#fee2e2; color:#7f1d1d; }
   .msg.warn { background:#fef3c7; color:#78350f; }
   .hidden { display:none !important; }
+  .msg .row button { padding:10px; font-size:14px; }
+  .histHead { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
+  .histHead b { font-size:16px; }
+  .histHead input { width:auto; margin:0; padding:8px; font-size:15px; }
+  .wide { width:100%; padding:12px; border-radius:10px; border:0; font-size:15px; font-weight:700; background:var(--pri); color:#fff; cursor:pointer; }
+  .wide.ghost { background:#eef0f3; color:var(--ink); margin-top:10px; }
+  .sum { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0; }
+  .sum div { background:#f9fafb; border-radius:10px; padding:8px; text-align:center; font-size:12px; color:var(--muted); }
+  .sum b { display:block; font-size:20px; color:var(--ink); }
+  .day { border-top:1px solid var(--line); padding:10px 0; }
+  .day .dt { font-weight:700; font-size:14px; margin-bottom:6px; display:flex; justify-content:space-between; }
+  .day .dt span { font-weight:500; color:var(--muted); font-size:13px; }
+  .cells { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .cell { background:#f9fafb; border-radius:8px; padding:6px; font-size:12px; text-align:center; }
+  .cell .t { font-size:15px; font-weight:700; display:block; }
+  .cell.warn { background:#fef3c7; } .cell.miss { color:#9ca3af; } .cell.local { background:#fee2e2; color:#7f1d1d; }
+  .legend { font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5; }
   .busy { position:fixed; inset:0; background:rgba(255,255,255,.85); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:9; font-weight:600; }
   .spinner { width:42px; height:42px; border:4px solid #d1d5db; border-top-color:var(--pri); border-radius:50%; animation:spin 1s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
@@ -73,6 +90,12 @@
     <p class="hint">Tekan tombol, lalu ambil foto selfie. Pastikan GPS/Lokasi aktif.</p>
   </section>
 
+  <section class="card" id="histCard">
+    <div class="histHead"><b>Riwayat Absen Saya</b><input id="histMonth" type="month"></div>
+    <button id="histBtn" class="wide">Lihat Riwayat</button>
+    <div id="histOut"></div>
+  </section>
+
   <section id="preview" class="card hidden">
     <img id="previewImg" alt="Foto absen">
     <div id="locInfo" class="small"></div>
@@ -94,7 +117,7 @@ const TYPES = [
   { key: 'Pulang', icon: '🏠', label: 'Absen Pulang' },
 ];
 const $ = id => document.getElementById(id);
-let thumb = null, offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
+let lastFile = null, lastHistText = '', thumb = null, offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
 
 // ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
 const API_URL = 'https://script.google.com/macros/s/AKfycbxDOFtTZwgIEgOqG-BFWv_G4BxnbJRwz4a5JgOJHb3ANWLWezs2RCh_owsAiC6zUm-Xag/exec';
@@ -318,7 +341,12 @@ $('send').onclick = async () => {
     });
     $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden');
     const kind = /Terlambat|Cepat|Luar/.test(r.status) ? 'warn' : 'ok';
-    msg('<b>Absen ' + r.type + ' berhasil</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status, kind);
+    saveReceipt({ id: r.receipt, name: r.name, date: r.date, time: r.time, type: r.type, status: r.status,
+      address: geo.address || '', lat: geo.lat || '', lng: geo.lng || '' });
+    lastFile = await dataUrlToFile(stamped, 'Absen_' + r.date + '_' + r.type + '_' + r.name.replace(/\W+/g, '_') + '.jpg');
+    msg('<b>Absen ' + r.type + ' berhasil</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status +
+      '<br>ID Bukti: <b>' + r.receipt + '</b><div class="row"><button class="secondary" id="savePhoto">💾 Simpan Foto ke HP</button></div>', kind);
+    $('savePhoto').onclick = savePhoto;
     stamped = null;
     await loadStatus();
   } catch (e) {
@@ -326,7 +354,86 @@ $('send').onclick = async () => {
   } finally { busy(false); }
 };
 
-$('name').onchange = () => { store('absen_name', $('name').value); msg(''); loadStatus(); };
+/* ---------- Bukti & riwayat ---------- */
+const RKEY = 'absen_receipts';
+function receipts() { try { return JSON.parse(localStorage.getItem(RKEY) || '[]'); } catch (e) { return []; } }
+function saveReceipt(r) {
+  try { const a = receipts(); a.push(r); localStorage.setItem(RKEY, JSON.stringify(a.slice(-600))); } catch (e) {}
+}
+async function dataUrlToFile(dataUrl, name) {
+  try { const b = await (await fetch(dataUrl)).blob(); return new File([b], name, { type: 'image/jpeg' }); } catch (e) { return null; }
+}
+async function savePhoto() {
+  if (!lastFile) return;
+  if (navigator.canShare && navigator.canShare({ files: [lastFile] })) {
+    try { await navigator.share({ files: [lastFile] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(lastFile); a.download = lastFile.name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+const TKEYS = ['Masuk', 'Istirahat', 'Pulang'];
+const fmtDay = d => new Date(d + 'T12:00:00+07:00').toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', day: '2-digit', month: 'short' });
+
+async function loadHistory() {
+  const name = $('name').value, ym = $('histMonth').value;
+  if (!name) { msg('Pilih nama terlebih dahulu.', 'err'); return; }
+  $('histOut').innerHTML = '<p class="small">Memuat…</p>';
+  let server = null, err = '';
+  try { server = await run('getMyHistory', name, $('pin').value, ym); } catch (e) { err = errText(e); }
+  const local = receipts().filter(r => r.name === name && r.date && r.date.indexOf(ym) === 0);
+  renderHistory(name, ym, server, local, err);
+}
+
+function renderHistory(name, ym, server, local, err) {
+  const days = {};
+  (server ? server.days : []).forEach(d => { days[d.date] = { date: d.date, jamKerja: d.jamKerja }; TKEYS.forEach(t => { if (d[t]) days[d.date][t] = Object.assign({ src: 'server' }, d[t]); }); });
+  let localOnly = 0;
+  local.forEach(r => {
+    const d = days[r.date] = days[r.date] || { date: r.date };
+    if (!d[r.type]) { d[r.type] = { time: r.time, status: r.status, receipt: r.id, src: server ? 'local' : 'phone' }; if (server) localOnly++; }
+  });
+  const list = Object.values(days).sort((a, b) => b.date.localeCompare(a.date));
+  const hadir = list.filter(d => d.Masuk).length;
+  const telat = list.filter(d => d.Masuk && /Terlambat/.test(d.Masuk.status)).length;
+  const jam = list.reduce((s, d) => s + (d.jamKerja || 0), 0);
+
+  let h = '';
+  if (err) h += '<div class="msg warn" style="margin-top:12px">' + (/PIN/.test(err) ? err + ' Masukkan PIN untuk melihat data server.' : 'Server tidak bisa dihubungi (' + err + ').') + '<br>Menampilkan bukti yang tersimpan di HP ini.</div>';
+  if (localOnly) h += '<div class="msg err" style="margin-top:12px"><b>' + localOnly + ' absen ada di HP tapi tidak ada di server.</b> Tunjukkan ke HRD beserta ID Bukti-nya.</div>';
+  h += '<div class="sum"><div><b>' + hadir + '</b>Hari hadir</div><div><b>' + telat + '</b>Terlambat</div><div><b>' + (Math.round(jam * 10) / 10) + '</b>Jam kerja</div></div>';
+  if (!list.length) h += '<p class="small">Belum ada absen di bulan ini.</p>';
+  list.forEach(d => {
+    h += '<div class="day"><div class="dt">' + fmtDay(d.date) + (d.jamKerja != null ? '<span>' + d.jamKerja + ' jam</span>' : '') + '</div><div class="cells">';
+    TKEYS.forEach(t => {
+      const c = d[t];
+      if (!c) { h += '<div class="cell miss">' + t + '<span class="t">—</span></div>'; return; }
+      const cls = c.src === 'local' ? 'local' : (/Terlambat|Cepat|Luar/.test(c.status) ? 'warn' : '');
+      const mark = c.src === 'server' ? '✓' : (c.src === 'local' ? '⚠' : '📱');
+      h += '<div class="cell ' + cls + '">' + t + ' ' + mark + '<span class="t">' + c.time + '</span>' + (c.receipt ? '<span style="font-size:10px">' + c.receipt + '</span>' : '') + '</div>';
+    });
+    h += '</div></div>';
+  });
+  h += '<div class="legend">✓ tercatat di server &nbsp;·&nbsp; 📱 bukti di HP ini &nbsp;·&nbsp; ⚠ ada di HP tapi tidak di server</div>';
+  h += '<button class="wide ghost" id="shareHist">📤 Bagikan / Simpan Rekap</button>';
+  $('histOut').innerHTML = h;
+
+  lastHistText = 'Rekap Absen ' + name + ' — ' + ym + '\n' + (init ? init.company : '') + '\n' +
+    'Hadir ' + hadir + ' hari · Terlambat ' + telat + 'x · ' + (Math.round(jam * 10) / 10) + ' jam kerja\n\n' +
+    list.slice().reverse().map(d => fmtDay(d.date) + ': ' + TKEYS.map(t => d[t] ? t + ' ' + d[t].time + (d[t].receipt ? ' (' + d[t].receipt + ')' : '') + (d[t].src === 'local' ? ' [TIDAK ADA DI SERVER]' : '') : t + ' -').join(' | ')).join('\n');
+  $('shareHist').onclick = shareHistory;
+}
+
+async function shareHistory() {
+  if (navigator.share) { try { await navigator.share({ title: 'Rekap Absen', text: lastHistText }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(lastHistText); msg('Rekap disalin. Tempel (paste) di WhatsApp atau catatan.', 'ok'); }
+  catch (e) { msg('Tidak bisa membagikan dari browser ini.', 'err'); }
+}
+
+$('histBtn').onclick = loadHistory;
+$('histMonth').onchange = () => { if ($('histOut').innerHTML) loadHistory(); };
+
+$('name').onchange = () => { store('absen_name', $('name').value); msg(''); $('histOut').innerHTML = ''; loadStatus(); };
 
 (async function start() {
   try {
@@ -339,6 +446,7 @@ $('name').onchange = () => { store('absen_name', $('name').value); msg(''); load
     init.staff.forEach((n, i) => { sel.options[i + 1].value = n; sel.options[i + 1].textContent = n; });
     const saved = store('absen_name');
     if (saved && init.staff.indexOf(saved) >= 0) sel.value = saved;
+    $('histMonth').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
     tick(); setInterval(tick, 1000);
     await loadStatus();
   } catch (e) {
