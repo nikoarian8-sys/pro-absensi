@@ -86,7 +86,7 @@ const $ = id => document.getElementById(id);
 let offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
 
 // ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
-const API_URL = 'PASTE_URL_WEB_APP_DI_SINI';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxDOFtTZwgIEgOqG-BFWv_G4BxnbJRwz4a5JgOJHb3ANWLWezs2RCh_owsAiC6zUm-Xag/exec';
 // ====================================================================
 async function run(action, ...args) {
   if (API_URL.indexOf('https://') !== 0) throw new Error('API_URL belum diisi di file ini.');
