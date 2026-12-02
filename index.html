@@ -117,7 +117,7 @@ const TYPES = [
   { key: 'Pulang', icon: '🏠', label: 'Absen Pulang' },
 ];
 const $ = id => document.getElementById(id);
-let lastFile = null, lastHistText = '', thumb = null, offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
+let lastFile = null, lastHistText = '', lastHistFile = null, thumb = null, offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
 
 // ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
 const API_URL = 'https://script.google.com/macros/s/AKfycbxDOFtTZwgIEgOqG-BFWv_G4BxnbJRwz4a5JgOJHb3ANWLWezs2RCh_owsAiC6zUm-Xag/exec';
@@ -341,12 +341,15 @@ $('send').onclick = async () => {
     });
     $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden');
     const kind = /Terlambat|Cepat|Luar/.test(r.status) ? 'warn' : 'ok';
-    saveReceipt({ id: r.receipt, name: r.name, date: r.date, time: r.time, type: r.type, status: r.status,
+    saveReceipt({ id: r.receipt, sig: r.sig, name: r.name, date: r.date, time: r.time, type: r.type, status: r.status,
       address: geo.address || '', lat: geo.lat || '', lng: geo.lng || '' });
-    lastFile = await dataUrlToFile(stamped, 'Absen_' + r.date + '_' + r.type + '_' + r.name.replace(/\W+/g, '_') + '.jpg');
+    const proof = await addReceiptBadge(stamped, r.receipt, r.sig);
+    lastFile = await dataUrlToFile(proof, 'Absen_' + r.date + '_' + r.type + '_' + r.name.replace(/\W+/g, '_') + '.jpg');
     msg('<b>Absen ' + r.type + ' berhasil</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status +
-      '<br>ID Bukti: <b>' + r.receipt + '</b><div class="row"><button class="secondary" id="savePhoto">💾 Simpan Foto ke HP</button></div>', kind);
-    $('savePhoto').onclick = savePhoto;
+      '<br>ID Bukti: <b>' + r.receipt + '</b> · Kode: <b>' + r.sig + '</b>' +
+      '<div class="row"><button class="secondary" id="savePhoto">💾 Simpan Foto</button><button class="secondary" id="sharePhoto">📤 Bagikan</button></div>', kind);
+    $('savePhoto').onclick = () => saveFile(lastFile);
+    $('sharePhoto').onclick = () => shareFile(lastFile);
     stamped = null;
     await loadStatus();
   } catch (e) {
@@ -363,13 +366,45 @@ function saveReceipt(r) {
 async function dataUrlToFile(dataUrl, name) {
   try { const b = await (await fetch(dataUrl)).blob(); return new File([b], name, { type: 'image/jpeg' }); } catch (e) { return null; }
 }
-async function savePhoto() {
-  if (!lastFile) return;
-  if (navigator.canShare && navigator.canShare({ files: [lastFile] })) {
-    try { await navigator.share({ files: [lastFile] }); return; } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(lastFile); a.download = lastFile.name;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+function download(file) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
   document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+// Android: download straight to the phone (Galeri / File › Download). iPhone: share menu has "Simpan Gambar".
+async function saveFile(file) {
+  if (!file) return;
+  if (IS_IOS && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(file);
+  if (!IS_IOS) msg('Tersimpan di HP: buka <b>Galeri</b> atau <b>File › Download</b>.<br><small>' + file.name + '</small>', 'ok');
+}
+async function shareFile(file, text) {
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share(text ? { files: [file], text: text } : { files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (text && navigator.share) { try { await navigator.share({ text: text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if (file) download(file);
+}
+// Adds the receipt ID + verification code to the top of the saved photo
+function addReceiptBadge(dataUrl, id, sig) {
+  return new Promise(res => {
+    const i = new Image();
+    i.onload = () => {
+      const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+      const u = Math.min(c.width, c.height) / 100, text = 'ID Bukti ' + id + '  ·  Kode ' + sig;
+      x.font = '700 ' + (3.2 * u) + 'px Roboto, Arial, sans-serif';
+      const w = x.measureText(text).width + 4 * u, h = 6 * u;
+      x.fillStyle = 'rgba(165,1,26,.92)'; roundRect(x, 3 * u, 3 * u, w, h, 1.5 * u); x.fill();
+      x.fillStyle = '#fff'; x.fillText(text, 5 * u, 3 * u + 4.1 * u);
+      res(c.toDataURL('image/jpeg', 0.85));
+    };
+    i.onerror = () => res(dataUrl);
+    i.src = dataUrl;
+  });
 }
 
 const TKEYS = ['Masuk', 'Istirahat', 'Pulang'];
@@ -391,7 +426,7 @@ function renderHistory(name, ym, server, local, err) {
   let localOnly = 0;
   local.forEach(r => {
     const d = days[r.date] = days[r.date] || { date: r.date };
-    if (!d[r.type]) { d[r.type] = { time: r.time, status: r.status, receipt: r.id, src: server ? 'local' : 'phone' }; if (server) localOnly++; }
+    if (!d[r.type]) { d[r.type] = { time: r.time, status: r.status, receipt: r.id, sig: r.sig, src: server ? 'local' : 'phone' }; if (server) localOnly++; }
   });
   const list = Object.values(days).sort((a, b) => b.date.localeCompare(a.date));
   const hadir = list.filter(d => d.Masuk).length;
@@ -415,13 +450,54 @@ function renderHistory(name, ym, server, local, err) {
     h += '</div></div>';
   });
   h += '<div class="legend">✓ tercatat di server &nbsp;·&nbsp; 📱 bukti di HP ini &nbsp;·&nbsp; ⚠ ada di HP tapi tidak di server</div>';
-  h += '<button class="wide ghost" id="shareHist">📤 Bagikan / Simpan Rekap</button>';
+  h += '<div class="row"><button class="secondary" id="saveHist">💾 Simpan Rekap</button><button class="secondary" id="shareHist">📤 Bagikan</button></div>';
   $('histOut').innerHTML = h;
 
-  lastHistText = 'Rekap Absen ' + name + ' — ' + ym + '\n' + (init ? init.company : '') + '\n' +
+  const entries = [];
+  list.forEach(d => TKEYS.forEach(t => { const c = d[t]; if (c && c.receipt && c.sig) entries.push([c.receipt, c.time, t, c.sig]); }));
+  const link = new URL('cek.html', location.href).href + '?r=' + b64url(JSON.stringify({ n: name, e: entries }));
+  const company = init ? init.company : '';
+  const lines = list.slice().reverse().map(d => fmtDay(d.date) + ': ' + TKEYS.map(t => {
+    const c = d[t]; if (!c) return t + ' -';
+    return t + ' ' + c.time + (c.receipt ? ' [' + c.receipt + ' / ' + (c.sig || '?') + ']' : ' (tanpa kode)') + (c.src === 'local' ? ' ⚠' : '');
+  }).join(' | '));
+  lastHistText = 'Rekap Absen ' + name + ' — ' + ym + '\n' + company + '\n' +
     'Hadir ' + hadir + ' hari · Terlambat ' + telat + 'x · ' + (Math.round(jam * 10) / 10) + ' jam kerja\n\n' +
-    list.slice().reverse().map(d => fmtDay(d.date) + ': ' + TKEYS.map(t => d[t] ? t + ' ' + d[t].time + (d[t].receipt ? ' (' + d[t].receipt + ')' : '') + (d[t].src === 'local' ? ' [TIDAK ADA DI SERVER]' : '') : t + ' -').join(' | ')).join('\n');
-  $('shareHist').onclick = shareHistory;
+    lines.join('\n') + '\n\n✅ Cek keaslian (jangan percaya teks di atas tanpa cek):\n' + link;
+  lastHistFile = null;
+  recapImage(name, ym, company, hadir, telat, jam, lines, link).then(f => lastHistFile = f);
+  $('shareHist').onclick = () => shareFile(lastHistFile, lastHistText);
+  $('saveHist').onclick = () => saveFile(lastHistFile);
+}
+
+function b64url(str) {
+  return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+// Recap as an image (for saving), including the verification link
+function recapImage(name, ym, company, hadir, telat, jam, lines, link) {
+  const W = 1080, pad = 60, lh = 40;
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = '400 28px Roboto, Arial, sans-serif';
+  const wrapLines = [];
+  lines.forEach(l => wrap(x, l, W - pad * 2).forEach((w, j) => wrapLines.push((j ? '    ' : '') + w)));
+  x.font = '400 22px Roboto, Arial, sans-serif';
+  const linkLines = [], chunk = 70;
+  for (let i = 0; i < link.length; i += chunk) linkLines.push(link.slice(i, i + chunk));
+  const linkShown = linkLines.slice(0, 6); if (linkLines.length > 6) linkShown.push('… (link lengkap ada di pesan yang dibagikan)');
+  c.width = W; c.height = 330 + wrapLines.length * lh + 90 + linkShown.length * 30 + pad;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height);
+  x.fillStyle = '#A5011A'; x.fillRect(0, 0, W, 150);
+  x.fillStyle = '#fff'; x.font = '700 44px Roboto, Arial, sans-serif'; x.fillText('Rekap Absen ' + name, pad, 78);
+  x.font = '400 28px Roboto, Arial, sans-serif'; x.fillText(company + ' · ' + ym, pad, 122);
+  x.fillStyle = '#1d2330'; x.font = '700 30px Roboto, Arial, sans-serif';
+  x.fillText('Hadir ' + hadir + ' hari  ·  Terlambat ' + telat + 'x  ·  ' + (Math.round(jam * 10) / 10) + ' jam kerja', pad, 210);
+  x.font = '400 22px Roboto, Arial, sans-serif'; x.fillStyle = '#6b7280';
+  x.fillText('Dibuat ' + new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' · [ID Bukti / Kode Verifikasi]', pad, 250);
+  x.fillStyle = '#1d2330'; x.font = '400 28px Roboto, Arial, sans-serif';
+  let y = 310; wrapLines.forEach(l => { x.fillText(l, pad, y); y += lh; });
+  y += 30; x.fillStyle = '#A5011A'; x.font = '700 26px Roboto, Arial, sans-serif'; x.fillText('Cek keaslian di:', pad, y); y += 36;
+  x.font = '400 22px monospace'; linkShown.forEach(l => { x.fillText(l, pad, y); y += 30; });
+  return new Promise(res => c.toBlob(b => res(new File([b], 'Rekap_Absen_' + name.replace(/\W+/g, '_') + '_' + ym + '.png', { type: 'image/png' })), 'image/png'));
 }
 
 async function shareHistory() {

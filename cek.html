@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#A5011A">
+<title>Cek Keaslian Absen</title>
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#6b7280; --pri:#A5011A; --line:#e5e7eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  .app { max-width:640px; margin:0 auto; padding:16px; }
+  header { background:linear-gradient(160deg,#A5011A,#7A0013); color:#fff; border-radius:16px; padding:18px; margin-bottom:14px; }
+  header img { height:36px; display:block; margin-bottom:8px; }
+  header h1 { margin:0; font-size:20px; } header p { margin:4px 0 0; opacity:.85; font-size:14px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+  .verdict { padding:14px; border-radius:12px; font-size:15px; margin-bottom:12px; }
+  .good { background:#dcfce7; color:#14532d; } .warn { background:#fef3c7; color:#78350f; } .bad { background:#fee2e2; color:#7f1d1d; }
+  .item { display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--line); }
+  .item .ic { font-size:22px; line-height:1; }
+  .item b { display:block; } .item small { color:var(--muted); }
+  label { display:block; font-size:13px; color:var(--muted); font-weight:600; margin:10px 0 4px; }
+  input, select { width:100%; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
+  button { width:100%; margin-top:14px; padding:12px; border:0; border-radius:10px; background:var(--pri); color:#fff; font-size:16px; font-weight:700; cursor:pointer; }
+  .muted { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <img src="logo-white.png" alt="" onerror="this.style.display='none'">
+    <h1>Cek Keaslian Absen</h1>
+    <p>Kode verifikasi hanya bisa dibuat oleh server absensi. Data yang diubah akan terdeteksi.</p>
+  </header>
+
+  <div id="linkCard" class="card" style="display:none">
+    <div id="linkOut">Memeriksa…</div>
+  </div>
+
+  <div class="card">
+    <b>Cek satu absen (dari foto atau pesan)</b>
+    <div class="grid">
+      <div><label>Nama</label><select id="mName"><option value="">Memuat…</option></select></div>
+      <div><label>Jenis</label><select id="mType"><option>Masuk</option><option>Istirahat</option><option>Pulang</option></select></div>
+      <div><label>ID Bukti</label><input id="mId" placeholder="A261202-BD81F8" autocapitalize="characters"></div>
+      <div><label>Jam (HH:mm)</label><input id="mTime" placeholder="08:03" inputmode="numeric"></div>
+    </div>
+    <label>Kode Verifikasi</label><input id="mSig" placeholder="1FA0FF03" autocapitalize="characters">
+    <button id="mBtn">Cek</button>
+    <div id="mOut" style="margin-top:12px"></div>
+  </div>
+  <p class="muted">✅ Asli = kode cocok dengan data. Jika "tidak ada di server", absen ini sah tetapi datanya hilang dari Log — HRD dapat memasukkannya kembali.</p>
+</div>
+
+<script>
+// ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
+const API_URL = 'https://script.google.com/macros/s/AKfycbxDOFtTZwgIEgOqG-BFWv_G4BxnbJRwz4a5JgOJHb3ANWLWezs2RCh_owsAiC6zUm-Xag/exec';
+// ====================================================================
+const $ = id => document.getElementById(id);
+async function run(action, ...args) {
+  const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: action, args: args }) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || 'Terjadi kesalahan.');
+  return j.data;
+}
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function unb64url(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+  return decodeURIComponent(escape(atob(s)));
+}
+const fmtDay = d => new Date(d + 'T12:00:00+07:00').toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+
+function itemHtml(e, r) {
+  let ic, title, note;
+  if (!r.valid) { ic = '❌'; title = 'TIDAK VALID'; note = 'Kode tidak cocok — data ini diubah atau dibuat sendiri.'; }
+  else if (r.logMatches) { ic = '✅'; title = 'Asli · tercatat di server'; note = ''; }
+  else if (!r.inLog) { ic = '🟡'; title = 'Asli · TIDAK ADA di server'; note = 'Absen sah, tetapi baris Log hilang/terhapus.'; }
+  else { ic = '🟡'; title = 'Asli · data Log berbeda'; note = 'Baris Log dengan ID ini sudah diubah.'; }
+  return '<div class="item"><div class="ic">' + ic + '</div><div><b>' + esc(e[2]) + ' · ' + esc(r.date ? fmtDay(r.date) : '') + ' · ' + esc(e[1]) + '</b>' +
+    '<small>' + title + ' — ' + esc(e[0]) + ' / ' + esc(e[3]) + (note ? '<br>' + note : '') + '</small></div></div>';
+}
+
+async function checkLink() {
+  const r = new URLSearchParams(location.search).get('r');
+  if (!r) return;
+  $('linkCard').style.display = '';
+  let data;
+  try { data = JSON.parse(unb64url(r)); } catch (e) { $('linkOut').innerHTML = '<div class="verdict bad">Link rusak atau terpotong.</div>'; return; }
+  try {
+    const res = await run('verifyEntries', data.n, data.e);
+    const bad = res.filter(x => !x.valid).length, lost = res.filter(x => x.valid && !x.logMatches).length;
+    let v = bad ? '<div class="verdict bad"><b>❌ ' + bad + ' data tidak valid.</b> Rekap ini telah diubah.</div>'
+      : lost ? '<div class="verdict warn"><b>🟡 Semua kode asli,</b> tetapi ' + lost + ' absen tidak ada/berbeda di server.</div>'
+      : '<div class="verdict good"><b>✅ Semua ' + res.length + ' absen asli</b> dan tercatat di server.</div>';
+    $('linkOut').innerHTML = '<b style="font-size:17px">Rekap ' + esc(data.n) + '</b><p class="muted">Yang ditampilkan di bawah adalah data dari link, bukan dari teks pesan.</p>' + v +
+      (data.e.length ? data.e.map((e, i) => itemHtml(e, res[i])).join('') : '<p class="muted">Tidak ada absen berkode di rekap ini.</p>');
+  } catch (e) { $('linkOut').innerHTML = '<div class="verdict bad">Server tidak bisa dihubungi: ' + esc(e.message) + '</div>'; }
+}
+
+$('mBtn').onclick = async () => {
+  const e = [$('mId').value.trim().toUpperCase(), $('mTime').value.trim().replace('.', ':'), $('mType').value, $('mSig').value.trim().toUpperCase()];
+  if (!$('mName').value || !e[0] || !e[1] || !e[3]) { $('mOut').innerHTML = '<div class="verdict warn">Lengkapi semua kolom.</div>'; return; }
+  $('mOut').textContent = 'Memeriksa…';
+  try { const r = await run('verifyEntries', $('mName').value, [e]); $('mOut').innerHTML = itemHtml(e, r[0]); }
+  catch (err) { $('mOut').innerHTML = '<div class="verdict bad">' + esc(err.message) + '</div>'; }
+};
+
+(async () => {
+  checkLink();
+  try {
+    const init = await run('getInitData');
+    $('mName').innerHTML = '<option value="">— Pilih —</option>' + init.staff.map(n => '<option>' + esc(n) + '</option>').join('');
+  } catch (e) { $('mName').innerHTML = '<option value="">(gagal memuat)</option>'; }
+})();
+</script>
+</body>
+</html>
