@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Absensi</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#6b7280; --pri:#0f766e; --warn:#b45309; --err:#b91c1c; --ok:#15803d; --line:#e5e7eb; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  .app { max-width:480px; margin:0 auto; padding:16px 16px 40px; }
+  header { background:var(--pri); color:#fff; border-radius:16px; padding:18px; text-align:center; margin-bottom:14px; }
+  #company { font-size:14px; opacity:.9; letter-spacing:.3px; }
+  .clock { font-size:48px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; margin:6px 0 2px; }
+  #today { font-size:14px; opacity:.9; }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+  label { display:block; font-size:13px; color:var(--muted); margin:0 0 6px; font-weight:600; }
+  select, input { width:100%; font-size:17px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); margin-bottom:12px; }
+  .btns { display:grid; gap:10px; }
+  .tbtn { display:flex; align-items:center; gap:14px; width:100%; padding:14px 16px; border-radius:12px; border:2px solid var(--pri); background:#fff; color:var(--ink); font-size:17px; text-align:left; cursor:pointer; }
+  .tbtn .ic { font-size:26px; }
+  .tbtn .t { font-weight:700; display:block; }
+  .tbtn .s { font-size:13px; color:var(--muted); }
+  .tbtn.done { border-color:var(--line); background:#f9fafb; cursor:default; }
+  .tbtn.done .t::after { content:" ✓"; color:var(--ok); }
+  .hint { font-size:13px; color:var(--muted); margin:12px 0 0; text-align:center; }
+  #previewImg { width:100%; border-radius:10px; display:block; }
+  .row { display:flex; gap:10px; margin-top:12px; }
+  .row button { flex:1; padding:14px; border-radius:10px; font-size:16px; font-weight:700; border:0; cursor:pointer; }
+  .primary { background:var(--pri); color:#fff; }
+  .secondary { background:#e5e7eb; color:var(--ink); }
+  .small { font-size:13px; color:var(--muted); margin-top:8px; }
+  .msg { padding:14px; border-radius:12px; margin-bottom:14px; font-size:15px; }
+  .msg.ok { background:#dcfce7; color:#14532d; }
+  .msg.err { background:#fee2e2; color:#7f1d1d; }
+  .msg.warn { background:#fef3c7; color:#78350f; }
+  .hidden { display:none !important; }
+  .busy { position:fixed; inset:0; background:rgba(255,255,255,.85); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:9; font-weight:600; }
+  .spinner { width:42px; height:42px; border:4px solid #d1d5db; border-top-color:var(--pri); border-radius:50%; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div id="company">Absensi</div>
+    <div id="clock" class="clock">--:--:--</div>
+    <div id="today">&nbsp;</div>
+  </header>
+
+  <div id="msg" class="msg hidden"></div>
+
+  <section class="card">
+    <label for="name">Nama</label>
+    <select id="name"><option value="">Memuat…</option></select>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN (kosongkan jika tidak ada)">
+  </section>
+
+  <section class="card" id="btnCard">
+    <div class="btns" id="btns"></div>
+    <p class="hint">Tekan tombol, lalu ambil foto selfie. Pastikan GPS/Lokasi aktif.</p>
+  </section>
+
+  <section id="preview" class="card hidden">
+    <img id="previewImg" alt="Foto absen">
+    <div id="locInfo" class="small"></div>
+    <div class="row">
+      <button id="retake" class="secondary">Ulangi Foto</button>
+      <button id="send" class="primary">Kirim Absen</button>
+    </div>
+  </section>
+
+  <input id="cam" type="file" accept="image/*" capture="user" style="display:none">
+</div>
+
+<div id="busy" class="busy hidden"><div class="spinner"></div><div id="busyText">Memproses…</div></div>
+
+<script>
+const TYPES = [
+  { key: 'Masuk', icon: '☀️', label: 'Absen Masuk' },
+  { key: 'Istirahat', icon: '🍱', label: 'Absen Istirahat' },
+  { key: 'Pulang', icon: '🏠', label: 'Absen Pulang' },
+];
+const $ = id => document.getElementById(id);
+let offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
+
+// ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
+const API_URL = 'PASTE_URL_WEB_APP_DI_SINI';
+// ====================================================================
+async function run(action, ...args) {
+  if (API_URL.indexOf('https://') !== 0) throw new Error('API_URL belum diisi di file ini.');
+  let res;
+  try {
+    res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: action, args: args }) });
+  } catch (e) { throw new Error('Tidak ada koneksi internet / server tidak bisa dihubungi.'); }
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || 'Terjadi kesalahan.');
+  return j.data;
+}
+function now() { return new Date(Date.now() + offset); }
+function store(k, v) { try { v === undefined ? null : localStorage.setItem(k, v); return localStorage.getItem(k); } catch (e) { return null; } }
+
+const fmtTime = d => d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false });
+const fmtTimeSec = d => d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour12: false });
+const fmtDate = d => d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+
+function busy(on, text) { $('busy').classList.toggle('hidden', !on); if (text) $('busyText').textContent = text; }
+function msg(text, kind) {
+  const m = $('msg');
+  if (!text) { m.classList.add('hidden'); return; }
+  m.className = 'msg ' + (kind || 'ok'); m.innerHTML = text;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function errText(e) { return (e && e.message ? e.message : String(e)).replace(/^Error:\s*/, '').replace(/^Exception:\s*/, ''); }
+
+function tick() { const d = now(); $('clock').textContent = fmtTimeSec(d); $('today').textContent = fmtDate(d); }
+
+function renderButtons() {
+  const box = $('btns'); box.innerHTML = '';
+  TYPES.forEach(t => {
+    const done = todayStatus[t.key];
+    const b = document.createElement('button');
+    b.className = 'tbtn' + (done ? ' done' : '');
+    b.innerHTML = '<span class="ic">' + t.icon + '</span><span><span class="t">' + t.label + '</span><span class="s">' +
+      (done ? 'Sudah ' + done.time.slice(0, 5) + ' · ' + done.status : 'Jadwal ' + (init ? init.schedule[t.key] : '')) + '</span></span>';
+    if (!done) b.onclick = () => startCapture(t.key);
+    box.appendChild(b);
+  });
+}
+
+async function loadStatus() {
+  const name = $('name').value;
+  todayStatus = {};
+  if (name) { try { todayStatus = await run('getTodayStatus', name); } catch (e) {} }
+  renderButtons();
+}
+
+function getGps() {
+  return new Promise(res => {
+    if (!navigator.geolocation) return res({ error: 'Perangkat tidak mendukung GPS.' });
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+      e => res({ error: e.code === 1 ? 'Izin lokasi ditolak. Aktifkan izin Lokasi untuk browser ini.' : 'Lokasi tidak didapat (' + (e.message || 'GPS') + ').' }),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+  });
+}
+
+function startCapture(type) {
+  if (!$('name').value) { msg('Pilih nama terlebih dahulu.', 'err'); return; }
+  msg('');
+  currentType = type;
+  gpsPromise = getGps();          // start GPS while the camera is open
+  $('cam').value = '';
+  $('cam').click();                // must stay inside the tap handler
+}
+
+function loadImg(file) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error('Foto tidak bisa dibaca.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function wrap(ctx, text, maxW) {
+  const words = String(text).split(/\s+/), lines = []; let line = '';
+  words.forEach(w => {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+  });
+  if (line) lines.push(line);
+  return lines;
+}
+
+async function stamp(file, info) {
+  const img = await loadImg(file);
+  const MAX = 1280;
+  let w = img.naturalWidth, h = img.naturalHeight;
+  const sc = Math.min(1, MAX / Math.max(w, h)); w = Math.round(w * sc); h = Math.round(h * sc);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.drawImage(img, 0, 0, w, h);
+
+  const u = Math.min(w, h) / 100, pad = 4 * u, font = 'Roboto, "Helvetica Neue", Arial, sans-serif';
+  const small = 3.4 * u, lh = 4.6 * u, maxW = w - pad * 2;
+  x.font = '500 ' + small + 'px ' + font;
+  let lines = [info.name];
+  if (info.address) lines = lines.concat(wrap(x, info.address, maxW).slice(0, 3));
+  lines.push(info.lat ? info.lat.toFixed(6) + ', ' + info.lng.toFixed(6) + (info.acc ? '  (±' + Math.round(info.acc) + ' m)' : '') : 'Lokasi GPS tidak tersedia');
+  lines.push(info.company);
+
+  const bigH = 12 * u, blockH = bigH + 3 * u + lines.length * lh + pad, top = h - blockH;
+  const g = x.createLinearGradient(0, top - 8 * u, 0, h);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.35, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,.75)');
+  x.fillStyle = g; x.fillRect(0, top - 8 * u, w, blockH + 8 * u);
+
+  x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = u;
+  x.fillStyle = '#fff'; x.textBaseline = 'alphabetic';
+  x.font = '700 ' + bigH + 'px ' + font;
+  x.fillText(info.timeStr, pad, top + bigH);
+  const tw = x.measureText(info.timeStr).width;
+
+  x.shadowBlur = 0; x.fillStyle = '#FFC107';
+  x.fillRect(pad + tw + 2.2 * u, top + 1.2 * u, 0.8 * u, bigH - 0.6 * u);
+  x.shadowBlur = u;
+  const x2 = pad + tw + 5 * u;
+  x.fillStyle = '#fff'; x.font = '500 ' + (4 * u) + 'px ' + font;
+  x.fillText(info.dateStr, x2, top + 5 * u);
+  x.fillStyle = '#FFC107'; x.font = '700 ' + (4.6 * u) + 'px ' + font;
+  x.fillText('ABSEN ' + info.type.toUpperCase(), x2, top + 11 * u);
+
+  x.fillStyle = '#fff';
+  lines.forEach((t, i) => {
+    x.font = (i === 0 ? '700 ' : '400 ') + small + 'px ' + font;
+    x.fillText(t, pad, top + bigH + 3 * u + (i + 1) * lh - 1.2 * u);
+  });
+  URL.revokeObjectURL(img.src);
+  return c.toDataURL('image/jpeg', 0.78);
+}
+
+$('cam').addEventListener('change', async () => {
+  const file = $('cam').files[0];
+  if (!file) return;
+  try {
+    busy(true, 'Mengambil lokasi GPS…');
+    geo = await gpsPromise;
+    if (geo.error && init.requireGps) { busy(false); msg(geo.error + '<br>Absen membutuhkan lokasi.', 'err'); return; }
+    if (geo.lat) {
+      busy(true, 'Mencari alamat…');
+      try { geo.address = await run('getAddress', geo.lat, geo.lng); } catch (e) { geo.address = ''; }
+    }
+    busy(true, 'Memberi cap waktu pada foto…');
+    try { offset = (await run('getServerNow')) - Date.now(); } catch (e) {}
+    const d = now();
+    stamped = await stamp(file, {
+      name: $('name').value, type: currentType, company: init.company,
+      timeStr: fmtTime(d), dateStr: fmtDate(d),
+      lat: geo.lat, lng: geo.lng, acc: geo.acc, address: geo.address,
+    });
+    $('previewImg').src = stamped;
+    $('locInfo').textContent = geo.lat ? (geo.address || (geo.lat.toFixed(5) + ', ' + geo.lng.toFixed(5))) : (geo.error || '');
+    $('preview').classList.remove('hidden');
+    $('btnCard').classList.add('hidden');
+    $('preview').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) {
+    msg(errText(e), 'err');
+  } finally { busy(false); }
+});
+
+$('retake').onclick = () => { $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden'); startCapture(currentType); };
+
+$('send').onclick = async () => {
+  try {
+    busy(true, 'Mengirim absen…');
+    const r = await run('submitAttendance', {
+      name: $('name').value, pin: $('pin').value, type: currentType,
+      lat: geo.lat || '', lng: geo.lng || '', acc: geo.acc || '', address: geo.address || '',
+      image: stamped, ua: navigator.userAgent,
+    });
+    $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden');
+    const kind = /Terlambat|Cepat|Luar/.test(r.status) ? 'warn' : 'ok';
+    msg('<b>Absen ' + r.type + ' berhasil</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status, kind);
+    stamped = null;
+    await loadStatus();
+  } catch (e) {
+    msg(errText(e), 'err');
+  } finally { busy(false); }
+};
+
+$('name').onchange = () => { store('absen_name', $('name').value); msg(''); loadStatus(); };
+
+(async function start() {
+  try {
+    init = await run('getInitData');
+    offset = init.serverNow - Date.now();
+    $('company').textContent = init.company;
+    document.title = 'Absensi — ' + init.company;
+    const sel = $('name');
+    sel.innerHTML = '<option value="">— Pilih nama —</option>' + init.staff.map(n => '<option></option>').join('');
+    init.staff.forEach((n, i) => { sel.options[i + 1].value = n; sel.options[i + 1].textContent = n; });
+    const saved = store('absen_name');
+    if (saved && init.staff.indexOf(saved) >= 0) sel.value = saved;
+    tick(); setInterval(tick, 1000);
+    await loadStatus();
+  } catch (e) {
+    msg('Gagal memuat: ' + errText(e), 'err');
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_blank">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Admin Absensi</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --ink:#1d2330; --muted:#6b7280; --pri:#0f766e; --line:#e5e7eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  .app { max-width:1000px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 14px; }
+  .card { background:var(--card); border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+  input, button { font-size:16px; padding:10px 12px; border-radius:10px; border:1px solid var(--line); }
+  button { background:var(--pri); color:#fff; border:0; font-weight:700; cursor:pointer; }
+  button.ghost { background:#e5e7eb; color:var(--ink); }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; }
+  .tabs button { background:#e5e7eb; color:var(--ink); }
+  .tabs button.on { background:var(--pri); color:#fff; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px; }
+  .kpi { background:#f9fafb; border-radius:10px; padding:10px; text-align:center; }
+  .kpi b { display:block; font-size:24px; }
+  .kpi span { font-size:12px; color:var(--muted); }
+  .tw { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:9px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; white-space:nowrap; }
+  th { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.3px; }
+  td.num, th.num { text-align:right; }
+  .tag { display:inline-block; font-size:12px; padding:2px 7px; border-radius:999px; margin-top:3px; }
+  .ok { background:#dcfce7; color:#14532d; } .warn { background:#fef3c7; color:#78350f; } .miss { background:#fee2e2; color:#7f1d1d; }
+  a { color:var(--pri); text-decoration:none; font-size:13px; margin-right:6px; }
+  .muted { color:var(--muted); }
+  .hidden { display:none !important; }
+  #err { color:#b91c1c; margin-top:8px; }
+  @media (max-width:600px){ .kpis { grid-template-columns:repeat(2,1fr); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1 id="title">Admin Absensi</h1>
+
+  <div id="login" class="card">
+    <div class="bar">
+      <input id="apin" type="password" inputmode="numeric" placeholder="PIN admin">
+      <button id="loginBtn">Masuk</button>
+    </div>
+    <div id="err"></div>
+  </div>
+
+  <div id="main" class="hidden">
+    <div class="tabs">
+      <button id="tabDay" class="on">Harian</button>
+      <button id="tabMonth">Rekap Bulanan</button>
+    </div>
+
+    <div id="day" class="card">
+      <div class="bar">
+        <input id="date" type="date">
+        <button id="loadDay">Tampilkan</button>
+        <span id="dayInfo" class="muted"></span>
+      </div>
+      <div class="kpis" id="kpis"></div>
+      <div class="tw"><table id="dayTable"></table></div>
+    </div>
+
+    <div id="month" class="card hidden">
+      <div class="bar">
+        <input id="ym" type="month">
+        <button id="loadMonth">Tampilkan</button>
+        <button id="exportMonth" class="ghost">Simpan ke Google Sheet</button>
+        <span id="monthInfo" class="muted"></span>
+      </div>
+      <div class="tw"><table id="monthTable"></table></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let PIN = '';
+// ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
+const API_URL = 'PASTE_URL_WEB_APP_DI_SINI';
+// ====================================================================
+async function run(action, ...args) {
+  if (API_URL.indexOf('https://') !== 0) throw new Error('API_URL belum diisi di file ini.');
+  let res;
+  try {
+    res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: action, args: args }) });
+  } catch (e) { throw new Error('Tidak ada koneksi internet / server tidak bisa dihubungi.'); }
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || 'Terjadi kesalahan.');
+  return j.data;
+}
+function errText(e) { return (e && e.message ? e.message : String(e)).replace(/^(Error|Exception):\s*/, ''); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function jktDate(fmt) {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return fmt === 'ym' ? p.slice(0, 7) : p;
+}
+
+function cell(x) {
+  if (!x) return '<span class="tag miss">Belum</span>';
+  const cls = /Terlambat|Cepat|Luar/.test(x.status) ? 'warn' : 'ok';
+  return '<b>' + esc(x.time) + '</b><br><span class="tag ' + cls + '">' + esc(x.status) + '</span><br>' +
+    (x.photo ? '<a href="' + esc(x.photo) + '">📷 Foto</a>' : '') +
+    (x.maps ? '<a href="' + esc(x.maps) + '" title="' + esc(x.address) + '">📍 Lokasi</a>' : '');
+}
+
+async function loadDay() {
+  $('dayInfo').textContent = 'Memuat…';
+  try {
+    const r = await run('getDailyReport', PIN, $('date').value);
+    const s = r.summary;
+    $('kpis').innerHTML = [['Staff', s.total], ['Hadir', s.present], ['Belum / Tidak Hadir', s.absent], ['Terlambat', s.late]]
+      .map(k => '<div class="kpi"><b>' + k[1] + '</b><span>' + k[0] + '</span></div>').join('');
+    $('dayTable').innerHTML = '<tr><th>Nama</th><th>Masuk</th><th>Istirahat</th><th>Pulang</th></tr>' +
+      r.list.map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td>' + cell(o.Masuk) + '</td><td>' + cell(o.Istirahat) + '</td><td>' + cell(o.Pulang) + '</td></tr>').join('');
+    $('dayInfo').textContent = '';
+  } catch (e) { $('dayInfo').textContent = errText(e); }
+}
+
+async function loadMonth() {
+  $('monthInfo').textContent = 'Memuat…';
+  try {
+    const rows = await run('getMonthlyRecap', PIN, $('ym').value);
+    $('monthTable').innerHTML = '<tr><th>Nama</th><th class="num">Hadir</th><th class="num">Terlambat</th><th class="num">Menit Telat</th>' +
+      '<th class="num">Pulang Cepat</th><th class="num">Tanpa Istirahat</th><th class="num">Tanpa Pulang</th><th class="num">Jam Kerja</th></tr>' +
+      rows.map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td class="num">' + o.hadir + '</td><td class="num">' + o.terlambat +
+        '</td><td class="num">' + o.menitTerlambat + '</td><td class="num">' + o.pulangCepat + '</td><td class="num">' + o.tanpaIstirahat +
+        '</td><td class="num">' + o.tanpaPulang + '</td><td class="num">' + o.jamKerja + '</td></tr>').join('');
+    $('monthInfo').textContent = '';
+  } catch (e) { $('monthInfo').textContent = errText(e); }
+}
+
+function tab(which) {
+  $('tabDay').classList.toggle('on', which === 'day');
+  $('tabMonth').classList.toggle('on', which === 'month');
+  $('day').classList.toggle('hidden', which !== 'day');
+  $('month').classList.toggle('hidden', which !== 'month');
+  if (which === 'month' && !$('monthTable').innerHTML) loadMonth();
+}
+
+async function login() {
+  $('err').textContent = '';
+  try {
+    const company = await run('adminLogin', $('apin').value);
+    PIN = $('apin').value;
+    try { sessionStorage.setItem('absen_admin', PIN); } catch (e) {}
+    $('title').textContent = 'Admin Absensi — ' + company;
+    $('login').classList.add('hidden'); $('main').classList.remove('hidden');
+    loadDay();
+  } catch (e) { $('err').textContent = errText(e); }
+}
+
+$('date').value = jktDate(); $('ym').value = jktDate('ym');
+$('loginBtn').onclick = login;
+$('apin').onkeydown = e => { if (e.key === 'Enter') login(); };
+$('loadDay').onclick = loadDay; $('date').onchange = loadDay;
+$('loadMonth').onclick = loadMonth;
+$('exportMonth').onclick = async () => {
+  $('monthInfo').textContent = 'Menyimpan…';
+  try { $('monthInfo').textContent = await run('exportRecapToSheet', PIN, $('ym').value); }
+  catch (e) { $('monthInfo').textContent = errText(e); }
+};
+$('tabDay').onclick = () => tab('day'); $('tabMonth').onclick = () => tab('month');
+try { const p = sessionStorage.getItem('absen_admin'); if (p) { $('apin').value = p; login(); } } catch (e) {}
+</script>
+</body>
+</html>
