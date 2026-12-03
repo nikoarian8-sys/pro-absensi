@@ -183,7 +183,7 @@ const TYPES = [
 const $ = id => document.getElementById(id);
 const ICON_DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>';
 const ICON_SHARE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2"/></svg>';
-let AUTH = null;
+let AUTH = null, captureMs = 0;
 let lastFile = null, lastHistText = '', lastHistFile = null, thumb = null, offset = 0, init = null, todayStatus = {}, currentType = null, gpsPromise = null, geo = null, stamped = null;
 
 // ==== GANTI dengan URL Web App dari Apps Script (berakhiran /exec) ====
@@ -224,12 +224,13 @@ function renderButtons() {
     : h && h.type === 'Libur Nasional' ? '<div class="note hol">Hari ini <b>libur nasional</b>: ' + h.name + '.</div>'
     : h ? '<div class="note hol"><b>Cuti bersama</b> (' + h.name + '): kantor tetap buka. Jika tidak masuk, ajukan Cuti Bersama di bawah.</div>'
     : todayStatus._workday === false ? '<div class="note hol">Hari ini bukan hari kerja.</div>' : '';
+  const queued = pendingList().map(x => x.payload.type);
   TYPES.forEach(t => {
-    const done = todayStatus[t.key];
+    const done = todayStatus[t.key] || (queued.indexOf(t.key) >= 0 ? { time: '', status: 'Menunggu sinyal — tersimpan di HP' } : null);
     const b = document.createElement('button');
     b.className = 'tbtn' + (done ? ' done' : '');
     b.innerHTML = '<span class="ic">' + t.icon + '</span><span><span class="t">' + t.label + '</span><span class="s">' +
-      (done ? 'Sudah ' + done.time.slice(0, 5) + ' · ' + done.status : 'Jadwal ' + (init ? init.schedule[t.key] : '')) + '</span></span>';
+      (done ? (done.time ? 'Sudah ' + done.time.slice(0, 5) + ' · ' : '⏳ ') + done.status : 'Jadwal ' + (init ? init.schedule[t.key] : '')) + '</span></span>';
     if (!done) b.onclick = () => startCapture(t.key);
     box.appendChild(b);
   });
@@ -385,6 +386,7 @@ $('cam').addEventListener('change', async () => {
     busy(true, 'Memberi cap waktu pada foto…');
     try { offset = (await run('getServerNow')) - Date.now(); } catch (e) {}
     const d = now();
+    captureMs = d.getTime();
     stamped = await stamp(file, {
       name: $('name').value, type: currentType, company: init.company, logo: await logoPromise,
       timeStr: fmtTime(d), dateStr: fmtDate(d),
@@ -403,30 +405,86 @@ $('cam').addEventListener('change', async () => {
 
 $('retake').onclick = () => { $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden'); startCapture(currentType); };
 
+// After a successful send (first try or a resend), show the receipt and save it on the phone.
+async function onSubmitted(r, img, g, resent) {
+  const kind = /Terlambat|Cepat|Luar/.test(r.status) ? 'warn' : 'ok';
+  saveReceipt({ id: r.receipt, sig: r.sig, name: r.name, date: r.date, time: r.time, type: r.type, status: r.status,
+    address: g.address || '', lat: g.lat || '', lng: g.lng || '' });
+  const proof = await addReceiptBadge(img, r.receipt, r.sig);
+  lastFile = await dataUrlToFile(proof, 'Absen_' + r.date + '_' + r.type + '_' + r.name.replace(/\W+/g, '_') + '.jpg');
+  msg('<b>Absen ' + r.type + ' berhasil' + (resent ? ' (terkirim setelah sinyal kembali)' : '') + '</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status +
+    '<br>ID Bukti: <b>' + r.receipt + '</b> · Kode: <b>' + r.sig + '</b>' +
+    '<div class="row"><button class="secondary ibtn" id="savePhoto">' + ICON_DL + 'Simpan Foto</button><button class="secondary ibtn" id="sharePhoto">' + ICON_SHARE + 'Bagikan</button></div>', kind);
+  $('savePhoto').onclick = () => saveFile(lastFile);
+  $('sharePhoto').onclick = () => shareFile(lastFile);
+}
+
+/* ---------- Offline queue: check-ins that couldn't be sent wait on the phone ---------- */
+const PKEY = 'absen_pending';
+function pendingList() { try { return JSON.parse(localStorage.getItem(PKEY) || '[]'); } catch (e) { return []; } }
+function setPending(a) { try { a.length ? localStorage.setItem(PKEY, JSON.stringify(a)) : localStorage.removeItem(PKEY); return true; } catch (e) { return false; } }
+const isNetErr = e => /koneksi internet|tidak bisa dihubungi|Failed to fetch|NetworkError|Load failed/i.test(errText(e));
+let flushing = false;
+async function flushPending(manual) {
+  const list = pendingList();
+  if (!list.length || flushing || !AUTH) return;
+  flushing = true;
+  if (manual) busy(true, 'Mengirim ulang…');
+  try {
+    for (const item of list) {
+      try {
+        const r = await run('submitAttendance', Object.assign({}, item.payload, { auth: AUTH }));
+        setPending(pendingList().filter(x => x.key !== item.key));
+        await onSubmitted(r, item.payload.image, item.geo, true);
+      } catch (e) {
+        if (isNetErr(e)) { if (manual) msg('Masih belum ada sinyal. Absen tetap tersimpan di HP dan akan dikirim otomatis.', 'warn'); break; }
+        setPending(pendingList().filter(x => x.key !== item.key));   // already recorded, or refused by server
+        msg(/sudah absen/.test(errText(e)) ? 'Absen ' + item.payload.type + ' ternyata sudah tercatat di server.' : errText(e), /sudah absen/.test(errText(e)) ? 'ok' : 'err');
+        authFailed(e);
+      }
+    }
+  } finally {
+    flushing = false; busy(false);
+    renderButtons(); loadStatus();
+  }
+}
+window.addEventListener('online', () => flushPending());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) flushPending(); });
+setInterval(() => { if (pendingList().length && navigator.onLine !== false) flushPending(); }, 30000);
+
 $('send').onclick = async () => {
+  const payload = {
+    type: currentType, capturedAt: captureMs,
+    lat: geo.lat || '', lng: geo.lng || '', acc: geo.acc || '', address: geo.address || '',
+    image: stamped, thumb: thumb, ua: navigator.userAgent,
+  };
+  const g = { lat: geo.lat, lng: geo.lng, address: geo.address };
   try {
     busy(true, 'Mengirim absen…');
-    const r = await run('submitAttendance', {
-      auth: AUTH, type: currentType,
-      lat: geo.lat || '', lng: geo.lng || '', acc: geo.acc || '', address: geo.address || '',
-      image: stamped, thumb: thumb, ua: navigator.userAgent,
-    });
+    const r = await run('submitAttendance', Object.assign({ auth: AUTH }, payload));
     $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden');
-    const kind = /Terlambat|Cepat|Luar/.test(r.status) ? 'warn' : 'ok';
-    saveReceipt({ id: r.receipt, sig: r.sig, name: r.name, date: r.date, time: r.time, type: r.type, status: r.status,
-      address: geo.address || '', lat: geo.lat || '', lng: geo.lng || '' });
-    const proof = await addReceiptBadge(stamped, r.receipt, r.sig);
-    lastFile = await dataUrlToFile(proof, 'Absen_' + r.date + '_' + r.type + '_' + r.name.replace(/\W+/g, '_') + '.jpg');
-    msg('<b>Absen ' + r.type + ' berhasil</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status +
-      '<br>ID Bukti: <b>' + r.receipt + '</b> · Kode: <b>' + r.sig + '</b>' +
-      '<div class="row"><button class="secondary ibtn" id="savePhoto">' + ICON_DL + 'Simpan Foto</button><button class="secondary ibtn" id="sharePhoto">' + ICON_SHARE + 'Bagikan</button></div>', kind);
-    $('savePhoto').onclick = () => saveFile(lastFile);
-    $('sharePhoto').onclick = () => shareFile(lastFile);
+    await onSubmitted(r, stamped, g, false);
     stamped = null;
     await loadStatus();
   } catch (e) {
-    msg(errText(e), 'err');
-    authFailed(e);
+    if (isNetErr(e)) {
+      const list = pendingList().filter(x => x.payload.type !== payload.type);
+      list.push({ key: Date.now() + '-' + payload.type, payload: payload, geo: g });
+      const saved = setPending(list);
+      if (saved) {
+        $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden');
+        stamped = null;
+        msg('<b>Sinyal bermasalah.</b> Absen ' + payload.type + ' jam ' + fmtTime(new Date(captureMs)) + ' <b>sudah disimpan di HP</b> dan akan dikirim otomatis begitu ada sinyal ' +
+          '(jam absen tetap jam foto, maks. 1 jam).<div class="row"><button class="secondary" id="retryNow">Kirim sekarang</button></div>', 'warn');
+        $('retryNow').onclick = () => flushPending(true);
+        renderButtons();
+      } else {
+        msg('Sinyal bermasalah dan HP tidak bisa menyimpan absen. Tekan <b>Kirim Absen</b> lagi saat ada sinyal.', 'err');
+      }
+    } else {
+      msg(errText(e), 'err');
+      authFailed(e);
+    }
   } finally { busy(false); }
 };
 
@@ -713,6 +771,7 @@ function enterApp(a) {
   if (/[?&]a=/.test(location.search) && !navigator.standalone) history.replaceState(null, '', location.pathname);
   loadStatus();
   loadLeave();
+  setTimeout(() => flushPending(), 1500);
 }
 
 function showActivate(code, note) {
