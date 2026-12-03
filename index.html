@@ -67,6 +67,19 @@
   .cell { background:#f9fafb; border-radius:8px; padding:6px; font-size:12px; text-align:center; }
   .cell .t { font-size:15px; font-weight:700; display:block; }
   .cell.warn { background:#fef3c7; } .cell.miss { color:#9ca3af; } .cell.local { background:#fee2e2; color:#7f1d1d; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:6px 10px; font-size:13px; cursor:pointer; }
+  .chip.on { background:var(--pri); color:#fff; border-color:var(--pri); }
+  .lv { border-top:1px solid var(--line); padding:10px 0; font-size:14px; }
+  .lv .top { display:flex; justify-content:space-between; gap:8px; }
+  .lv .acts { display:flex; gap:8px; margin-top:6px; }
+  .lv .acts button { padding:7px 10px; border-radius:8px; border:0; background:#eef0f3; font-size:13px; font-weight:600; cursor:pointer; }
+  .st { font-size:12px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; height:fit-content; }
+  .st.Menunggu { background:#fef3c7; color:#78350f; } .st.Disetujui { background:#dcfce7; color:#14532d; } .st.Tercatat { background:#e0ecff; color:#1e3a8a; }
+  .st.Ditolak { background:#fee2e2; color:#7f1d1d; } .st.Dibatalkan { background:#eef0f3; color:#4b5563; }
+  .note { padding:10px 12px; border-radius:10px; font-size:14px; margin-bottom:10px; }
+  .note.hol { background:#fef3c7; color:#78350f; } .note.lv { background:#e0ecff; color:#1e3a8a; }
   .legend { font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5; }
   .busy { position:fixed; inset:0; background:rgba(255,255,255,.85); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; z-index:9; font-weight:600; }
   .spinner { width:42px; height:42px; border:4px solid #d1d5db; border-top-color:var(--pri); border-radius:50%; animation:spin 1s linear infinite; }
@@ -100,8 +113,45 @@
   </section>
 
   <section class="card hidden" id="btnCard">
+    <div id="dayNote"></div>
     <div class="btns" id="btns"></div>
     <p class="hint">Tekan tombol, lalu ambil foto selfie. Pastikan GPS/Lokasi aktif.</p>
+  </section>
+
+  <section class="card hidden" id="leaveCard">
+    <div class="histHead"><b>Cuti &amp; Izin</b></div>
+    <div class="sum" id="lvSum"><div><b>–</b>Sisa cuti</div><div><b>–</b>Menunggu</div><div><b>–</b>Sakit tanpa surat</div></div>
+    <button class="wide" id="lvNew">Ajukan Cuti / Lapor Sakit</button>
+    <div id="lvForm" class="hidden" style="margin-top:12px">
+      <label>Jenis</label>
+      <select id="lvType">
+        <option value="Sakit">Sakit</option>
+        <option value="Cuti Tahunan">Cuti Tahunan</option>
+        <option value="CB">Cuti Bersama</option>
+      </select>
+      <div id="lvCB" class="hidden">
+        <label>Pilihan</label>
+        <select id="lvCBpay">
+          <option value="Cuti Bersama (Potong Cuti Tahunan)">Potong cuti tahunan (tetap dibayar, perlu persetujuan HRD)</option>
+          <option value="Cuti Bersama (Tidak Dibayar)">Tidak dibayar (langsung tercatat)</option>
+        </select>
+        <div class="small" id="lvCBlist"></div>
+      </div>
+      <div class="grid2">
+        <div><label>Dari tanggal</label><input type="date" id="lvStart"></div>
+        <div><label>Sampai</label><input type="date" id="lvEnd"></div>
+      </div>
+      <label>Alasan / keterangan</label>
+      <input id="lvReason" maxlength="300" placeholder="Opsional">
+      <div id="lvLetterBox">
+        <label>Foto surat dokter</label>
+        <input type="file" id="lvLetter" accept="image/*">
+      </div>
+      <p class="small" id="lvHint"></p>
+      <div class="row"><button class="secondary" id="lvCancel">Batal</button><button class="primary" id="lvSend">Kirim</button></div>
+    </div>
+    <div id="lvList"></div>
+    <input type="file" id="lvLetterLate" accept="image/*" style="display:none">
   </section>
 
   <section class="card hidden" id="histCard">
@@ -169,6 +219,11 @@ function tick() { const d = now(); $('clock').textContent = fmtTimeSec(d); $('to
 
 function renderButtons() {
   const box = $('btns'); box.innerHTML = '';
+  const h = todayStatus._holiday, l = todayStatus._leave;
+  $('dayNote').innerHTML = l ? '<div class="note lv">Hari ini Anda tercatat <b>' + l.type + '</b> (' + (l.paid ? 'dibayar' : 'tidak dibayar') + '). Tidak perlu absen.</div>'
+    : h && h.type === 'Libur Nasional' ? '<div class="note hol">Hari ini <b>libur nasional</b>: ' + h.name + '.</div>'
+    : h ? '<div class="note hol"><b>Cuti bersama</b> (' + h.name + '): kantor tetap buka. Jika tidak masuk, ajukan Cuti Bersama di bawah.</div>'
+    : todayStatus._workday === false ? '<div class="note hol">Hari ini bukan hari kerja.</div>' : '';
   TYPES.forEach(t => {
     const done = todayStatus[t.key];
     const b = document.createElement('button');
@@ -527,6 +582,115 @@ async function shareHistory() {
 $('histBtn').onclick = loadHistory;
 $('histMonth').onchange = () => { if ($('histOut').innerHTML) loadHistory(); };
 
+
+/* ---------- Cuti & Izin ---------- */
+let LV = null, lateLetterFor = null;
+const fmtD = d => new Date(d + 'T12:00:00+07:00').toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+const rangeTxt = l => l.end && l.end !== l.start ? fmtD(l.start) + ' – ' + fmtD(l.end) : fmtD(l.start);
+const addD = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+
+async function loadLeave() {
+  try { LV = await run('myLeave', AUTH); } catch (e) { authFailed(e); $('lvList').innerHTML = '<p class="small">' + errText(e) + '</p>'; return; }
+  const b = LV.balance;
+  $('lvSum').innerHTML = '<div><b>' + b.remaining + '</b>Sisa cuti ' + b.year + '<br><small>dari ' + b.entitlement + '</small></div>' +
+    '<div><b>' + b.pending + '</b>Hari menunggu<br><small>persetujuan</small></div>' +
+    '<div><b>' + LV.sick.usedNoLetter + '/' + LV.sick.quota + '</b>Sakit tanpa surat<br><small>bulan ini</small></div>';
+  const list = LV.requests;
+  $('lvList').innerHTML = (list.length ? '<div class="small" style="margin-top:12px;font-weight:700;color:var(--ink)">Pengajuan saya</div>' : '') + list.map(l => {
+    const canCancel = l.status === 'Menunggu' || ((l.status === 'Disetujui' || l.status === 'Tercatat') && l.start > LV.today);
+    const canLetter = l.type === 'Sakit' && !l.hasLetter && (l.status === 'Tercatat');
+    return '<div class="lv"><div class="top"><div><b>' + l.type + '</b><br>' + rangeTxt(l) + ' · ' + l.days + ' hari' +
+      (l.paid ? '<br><span class="small">Dibayar: ' + l.paid + '</span>' : '') + (l.hasLetter ? '<br><span class="small">📄 Surat dokter terlampir</span>' : '') +
+      (l.hrNote ? '<br><span class="small">HRD: ' + l.hrNote.replace(/</g, '&lt;') + '</span>' : '') + '</div><span class="st ' + l.status + '">' + l.status + '</span></div>' +
+      ((canCancel || canLetter) ? '<div class="acts">' + (canLetter ? '<button data-letter="' + l.id + '">Tambah surat dokter</button>' : '') +
+        (canCancel ? '<button data-cancel="' + l.id + '">Batalkan</button>' : '') + '</div>' : '') + '</div>';
+  }).join('');
+  $('lvList').querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Yakin batalkan?'; setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Batalkan'; }, 4000); return; }
+    cancelLv(b.dataset.cancel);
+  });
+  $('lvList').querySelectorAll('[data-letter]').forEach(b => b.onclick = () => { lateLetterFor = b.dataset.letter; $('lvLetterLate').value = ''; $('lvLetterLate').click(); });
+}
+
+async function cancelLv(id) {
+  try { busy(true, 'Membatalkan…'); await run('cancelLeave', AUTH, id); msg('Pengajuan dibatalkan.', 'ok'); await loadLeave(); }
+  catch (e) { msg(errText(e), 'err'); } finally { busy(false); }
+}
+
+// Shrink a photo of a document so it uploads quickly but stays readable
+async function compressDoc(file) {
+  const img = await loadImg(file);
+  const MAX = 1600, sc = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+$('lvLetterLate').onchange = async () => {
+  const f = $('lvLetterLate').files[0]; if (!f || !lateLetterFor) return;
+  try { busy(true, 'Mengunggah surat dokter…'); await run('addSickLetter', AUTH, lateLetterFor, await compressDoc(f)); msg('Surat dokter tersimpan. Hari sakit tersebut sekarang <b>dibayar</b>.', 'ok'); await loadLeave(); }
+  catch (e) { msg(errText(e), 'err'); } finally { busy(false); lateLetterFor = null; }
+};
+
+function lvType() { const t = $('lvType').value; return t === 'CB' ? $('lvCBpay').value : t; }
+function setupForm() {
+  if (!LV) return;
+  const t = $('lvType').value, today = LV.today;
+  $('lvCB').classList.toggle('hidden', t !== 'CB');
+  $('lvLetterBox').classList.toggle('hidden', t !== 'Sakit');
+  const s = $('lvStart'), e = $('lvEnd');
+  if (t === 'Sakit') {
+    s.min = addD(today, -7); s.max = addD(today, 1); s.value = today; e.min = s.min; e.max = addD(today, 30); e.value = today;
+    const left = Math.max(0, LV.sick.quota - LV.sick.usedNoLetter);
+    $('lvHint').innerHTML = left ? 'Sisa <b>' + left + ' hari</b> sakit tanpa surat dokter bulan ini. Lebih dari itu wajib foto surat dokter, tanpa surat = <b>tidak dibayar</b>.'
+      : 'Jatah sakit tanpa surat bulan ini <b>sudah terpakai</b>. Lampirkan foto surat dokter, tanpa surat = <b>tidak dibayar</b>. Surat bisa juga ditambahkan nanti.';
+  } else if (t === 'Cuti Tahunan') {
+    s.min = LV.earliestAnnual; s.max = ''; e.min = s.min; e.max = '';
+    if (!s.value || s.value < s.min) s.value = s.min; e.value = s.value;
+    $('lvHint').innerHTML = 'Diajukan minimal <b>' + LV.minNotice + ' hari</b> sebelumnya (paling cepat ' + fmtD(LV.earliestAnnual) + '). Perlu persetujuan HRD. Sisa cuti: <b>' + LV.balance.remaining + ' hari</b>. Libur nasional & hari Minggu tidak dihitung.';
+  } else {
+    s.min = today; s.max = ''; e.min = today; e.max = '';
+    const cb = LV.upcomingCB;
+    $('lvCBlist').innerHTML = cb.length ? 'Tanggal cuti bersama: <div class="chips">' + cb.map(c => '<button class="chip" data-d="' + c.date + '">' + c.label.replace(/^(\w+), /, '$1 ') + '</button>').join('') + '</div><span>Ketuk tanggal untuk memilih. Hanya tanggal cuti bersama di rentang yang dihitung.</span>' : 'Belum ada tanggal cuti bersama mendatang.';
+    $('lvCBlist').querySelectorAll('.chip').forEach(c => c.onclick = () => { s.value = c.dataset.d; e.value = c.dataset.d; markChips(); });
+    const inRange = cb.some(c => c.date >= s.value && c.date <= (e.value || s.value));
+    if (cb.length && (!s.value || s.value < today || !inRange)) { s.value = cb[0].date; e.value = cb[0].date; }
+    markChips();
+    $('lvHint').innerHTML = 'Kantor tetap buka pada cuti bersama. Pilih <b>potong cuti tahunan</b> (dibayar, min. ' + LV.minNotice + ' hari sebelumnya, perlu persetujuan HRD) atau <b>tidak dibayar</b>.';
+  }
+}
+function markChips() { $('lvCBlist').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.d >= $('lvStart').value && c.dataset.d <= ($('lvEnd').value || $('lvStart').value))); }
+
+$('lvNew').onclick = () => { $('lvForm').classList.remove('hidden'); $('lvNew').classList.add('hidden'); $('lvReason').value = ''; $('lvLetter').value = ''; setupForm(); };
+$('lvCancel').onclick = () => { $('lvForm').classList.add('hidden'); $('lvNew').classList.remove('hidden'); };
+$('lvType').onchange = setupForm;
+$('lvCBpay').onchange = setupForm;
+$('lvStart').onchange = () => { if (!$('lvEnd').value || $('lvEnd').value < $('lvStart').value) $('lvEnd').value = $('lvStart').value; if ($('lvType').value === 'CB') markChips(); };
+$('lvEnd').onchange = () => { if ($('lvType').value === 'CB') markChips(); };
+
+$('lvSend').onclick = async () => {
+  const type = lvType();
+  const p = { type: type, start: $('lvStart').value, end: $('lvEnd').value || $('lvStart').value, reason: $('lvReason').value.trim() };
+  if (!p.start) { msg('Pilih tanggal.', 'err'); return; }
+  try {
+    busy(true, 'Mengirim…');
+    const f = $('lvLetter').files[0];
+    if (type === 'Sakit' && f) p.letter = await compressDoc(f);
+    const r = await run('submitLeave', AUTH, p);
+    $('lvForm').classList.add('hidden'); $('lvNew').classList.remove('hidden');
+    let html = '<b>' + type + ' ' + (r.status === 'Menunggu' ? 'diajukan' : 'tercatat') + '</b> · ' + r.days + ' hari: ' + r.dates.join(', ') +
+      (r.status === 'Menunggu' ? '<br>Menunggu persetujuan HRD.' : '') + (r.warning ? '<br><b>⚠ ' + r.warning + '</b>' : '');
+    if (r.status === 'Menunggu' && r.hrWhatsapp) {
+      const t = encodeURIComponent('Halo HRD, saya ' + $('name').value + ' mengajukan ' + type + ' ' + r.days + ' hari (' + r.dates.join(', ') + '). ID: ' + r.id + '. Mohon persetujuannya. Terima kasih.');
+      html += '<div class="row"><a class="secondary ibtn" style="flex:1;text-align:center;padding:10px;border-radius:10px;text-decoration:none;color:inherit;font-weight:700" href="https://wa.me/' + r.hrWhatsapp + '?text=' + t + '" target="_blank">Kabari HRD via WhatsApp</a></div>';
+    }
+    msg(html, r.warning ? 'warn' : 'ok');
+    await loadLeave(); loadStatus();
+  } catch (e) { msg(errText(e), 'err'); authFailed(e); }
+  finally { busy(false); }
+};
+
 /* ---------- Phone activation ---------- */
 function deviceId() {
   try {
@@ -544,15 +708,16 @@ function setAuth(a) { try { a ? localStorage.setItem('absen_auth', JSON.stringif
 function enterApp(a) {
   AUTH = { token: a.token, device: a.device };
   $('name').value = a.name; $('whoName').textContent = a.name;
-  ['whoCard', 'btnCard', 'histCard'].forEach(id => $(id).classList.remove('hidden'));
+  ['whoCard', 'btnCard', 'leaveCard', 'histCard'].forEach(id => $(id).classList.remove('hidden'));
   $('activateCard').classList.add('hidden');
   if (/[?&]a=/.test(location.search) && !navigator.standalone) history.replaceState(null, '', location.pathname);
   loadStatus();
+  loadLeave();
 }
 
 function showActivate(code, note) {
   AUTH = null;
-  ['whoCard', 'btnCard', 'histCard', 'preview'].forEach(id => $(id).classList.add('hidden'));
+  ['whoCard', 'btnCard', 'leaveCard', 'histCard', 'preview'].forEach(id => $(id).classList.add('hidden'));
   $('activateCard').classList.remove('hidden');
   if (code) $('actCode').value = code;
   const iosBrowser = IS_IOS && !navigator.standalone;

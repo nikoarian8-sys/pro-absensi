@@ -22,7 +22,7 @@
   .tabs button { background:#e5e7eb; color:var(--ink); }
   .tabs button.on { background:var(--pri); color:#fff; }
   .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
-  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:12px; }
+  .kpis { display:grid; grid-template-columns:repeat(5,1fr); gap:10px; margin-bottom:12px; }
   .kpi { background:#f9fafb; border-radius:10px; padding:10px; text-align:center; }
   .kpi b { display:block; font-size:24px; }
   .kpi span { font-size:12px; color:var(--muted); }
@@ -36,6 +36,13 @@
   a { color:var(--pri); text-decoration:none; font-size:13px; margin-right:6px; }
   .muted { color:var(--muted); }
   .hidden { display:none !important; }
+  .badge { background:#fff; color:#A5011A; border-radius:999px; padding:0 7px; font-size:12px; margin-left:4px; }
+  .tabs button:not(.on) .badge { background:#A5011A; color:#fff; }
+  .pend { border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; }
+  .pend .hd { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .pend input { width:100%; margin:8px 0; }
+  .tag.info { background:#e0ecff; color:#1e3a8a; } .tag.gray { background:#eef0f3; color:#4b5563; }
+  .holbar { padding:10px 12px; border-radius:10px; background:#fef3c7; color:#78350f; margin-bottom:10px; }
   .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; padding:16px; z-index:9; }
   .modal .sheet { background:#fff; border-radius:16px; padding:20px; max-width:420px; width:100%; text-align:center; }
   #qrBox svg, #qrBox img { width:240px; height:240px; }
@@ -62,6 +69,7 @@
     <div class="tabs">
       <button id="tabDay" class="on">Harian</button>
       <button id="tabMonth">Rekap Bulanan</button>
+      <button id="tabLeave">Cuti <span id="pendBadge" class="badge hidden"></span></button>
       <button id="tabDev">Perangkat HP</button>
     </div>
 
@@ -73,6 +81,25 @@
       </div>
       <div class="kpis" id="kpis"></div>
       <div class="tw"><table id="dayTable"></table></div>
+    </div>
+
+    <div id="leave" class="hidden">
+      <div class="card">
+        <div class="bar"><b>Menunggu persetujuan</b><span id="lvInfo" class="muted"></span></div>
+        <div id="lvPending"></div>
+      </div>
+      <div class="card">
+        <div class="bar"><b>Semua cuti &amp; sakit</b><input id="lvYm" type="month"><button id="lvLoad" class="small">Tampilkan</button></div>
+        <div class="tw"><table id="lvMonth"></table></div>
+      </div>
+      <div class="card">
+        <div class="bar"><b id="balTitle">Sisa cuti tahunan</b><span class="muted">Jatah 14 hari/tahun (Jan–Des). Staff baru: prorata dari kolom "Tanggal Masuk Kerja" di sheet Staff.</span></div>
+        <div class="tw"><table id="lvBal"></table></div>
+      </div>
+      <div class="card">
+        <div class="bar"><b id="holTitle">Libur nasional &amp; cuti bersama</b><span class="muted">Sesuai SKB 3 Menteri. Ubah/tambah di sheet <b>Libur</b>. Cuti bersama = hari kerja biasa di kantor.</span></div>
+        <div class="tw"><table id="lvHol"></table></div>
+      </div>
     </div>
 
     <div id="dev" class="card hidden">
@@ -135,7 +162,12 @@ function jktDate(fmt) {
   return fmt === 'ym' ? p.slice(0, 7) : p;
 }
 
-function cell(x) {
+function leaveTag(l) {
+  return '<span class="tag ' + (l.paid ? 'info' : 'warn') + '">' + esc(l.type) + '</span><br><span class="muted">' + (l.paid ? 'dibayar' : 'tidak dibayar') + '</span>';
+}
+function cell(x, o) {
+  if (!x && o && o.leave) return leaveTag(o.leave);
+  if (!x && o && o.pending) return '<span class="tag gray">Belum</span><br><span class="muted">Ada pengajuan menunggu</span>';
   if (!x) return '<span class="tag miss">Belum</span>';
   const cls = /Terlambat|Cepat|Luar/.test(x.status) ? 'warn' : 'ok';
   return '<b>' + esc(x.time) + '</b><br><span class="tag ' + cls + '">' + esc(x.status) + '</span><br>' +
@@ -148,10 +180,14 @@ async function loadDay() {
   try {
     const r = await run('getDailyReport', PIN, $('date').value);
     const s = r.summary;
-    $('kpis').innerHTML = [['Staff', s.total], ['Hadir', s.present], ['Belum / Tidak Hadir', s.absent], ['Terlambat', s.late]]
+    $('kpis').innerHTML = [['Staff', s.total], ['Hadir', s.present], ['Cuti / Sakit', s.leave], ['Belum / Tidak Hadir', s.absent], ['Terlambat', s.late]]
       .map(k => '<div class="kpi"><b>' + k[1] + '</b><span>' + k[0] + '</span></div>').join('');
-    $('dayTable').innerHTML = '<tr><th>Nama</th><th>Masuk</th><th>Istirahat</th><th>Pulang</th></tr>' +
-      r.list.map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td>' + cell(o.Masuk) + '</td><td>' + cell(o.Istirahat) + '</td><td>' + cell(o.Pulang) + '</td></tr>').join('');
+    const banner = r.holiday ? '<div class="holbar"><b>' + esc(r.holiday.type) + ':</b> ' + esc(r.holiday.name) +
+      (r.holiday.type === 'Cuti Bersama' ? ' — kantor tetap buka; yang tidak masuk harus mengajukan cuti bersama.' : ' — bukan hari kerja.') + '</div>'
+      : (!r.workday ? '<div class="holbar">Bukan hari kerja.</div>' : '');
+    $('dayTable').innerHTML = (banner ? '<caption style="caption-side:top;text-align:left">' + banner + '</caption>' : '') +
+      '<tr><th>Nama</th><th>Masuk</th><th>Istirahat</th><th>Pulang</th></tr>' +
+      r.list.map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td>' + cell(o.Masuk, o) + '</td><td>' + cell(o.Istirahat) + '</td><td>' + cell(o.Pulang) + '</td></tr>').join('');
     $('dayInfo').textContent = '';
   } catch (e) { $('dayInfo').textContent = errText(e); }
 }
@@ -159,24 +195,65 @@ async function loadDay() {
 async function loadMonth() {
   $('monthInfo').textContent = 'Memuat…';
   try {
-    const rows = await run('getMonthlyRecap', PIN, $('ym').value);
-    $('monthTable').innerHTML = '<tr><th>Nama</th><th class="num">Hadir</th><th class="num">Terlambat</th><th class="num">Menit Telat</th>' +
-      '<th class="num">Pulang Cepat</th><th class="num">Tanpa Istirahat</th><th class="num">Tanpa Pulang</th><th class="num">Jam Kerja</th></tr>' +
-      rows.map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td class="num">' + o.hadir + '</td><td class="num">' + o.terlambat +
-        '</td><td class="num">' + o.menitTerlambat + '</td><td class="num">' + o.pulangCepat + '</td><td class="num">' + o.tanpaIstirahat +
-        '</td><td class="num">' + o.tanpaPulang + '</td><td class="num">' + o.jamKerja + '</td></tr>').join('');
-    $('monthInfo').textContent = '';
+    const r = await run('getMonthlyRecap', PIN, $('ym').value);
+    $('monthTable').innerHTML = '<tr>' + r.cols.map((c, i) => '<th' + (i ? ' class="num" style="white-space:normal;min-width:70px"' : '') + '>' + esc(c[1]) + '</th>').join('') + '</tr>' +
+      r.rows.map(o => '<tr>' + r.cols.map((c, i) => i ? '<td class="num"' + ((c[0] === 'tidakDibayar' || c[0] === 'alpa') && o[c[0]] ? ' style="color:#b91c1c;font-weight:700"' : '') + '>' + esc(o[c[0]]) + '</td>' : '<td><b>' + esc(o.name) + '</b></td>').join('') + '</tr>').join('');
+    $('monthInfo').textContent = 'Alpa = hari kerja tanpa absen & tanpa cuti. Hari ini belum dihitung alpa.';
   } catch (e) { $('monthInfo').textContent = errText(e); }
 }
 
 function tab(which) {
-  ['day', 'month', 'dev'].forEach(k => {
+  ['day', 'month', 'leave', 'dev'].forEach(k => {
     $('tab' + k[0].toUpperCase() + k.slice(1)).classList.toggle('on', which === k);
     $(k).classList.toggle('hidden', which !== k);
   });
   if (which === 'month' && !$('monthTable').innerHTML) loadMonth();
   if (which === 'dev') loadDevices();
+  if (which === 'leave') loadLeave();
 }
+
+/* ---------- Cuti ---------- */
+const fmtD = d => { const x = new Date(d + 'T12:00:00+07:00'); return x.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }); };
+const rangeTxt = l => l.end && l.end !== l.start ? fmtD(l.start) + ' – ' + fmtD(l.end) : fmtD(l.start);
+function stTag(s) { return '<span class="tag ' + ({ Disetujui: 'ok', Tercatat: 'info', Menunggu: 'warn', Ditolak: 'miss', Dibatalkan: 'gray' }[s] || 'gray') + '">' + esc(s) + '</span>'; }
+async function loadLeave() {
+  $('lvInfo').textContent = 'Memuat…';
+  try {
+    const r = await run('listLeave', PIN, $('lvYm').value);
+    $('lvInfo').textContent = r.pending.length ? r.pending.length + ' pengajuan' : '';
+    badge(r.pending.length);
+    $('lvPending').innerHTML = r.pending.length ? r.pending.map(p => '<div class="pend" data-id="' + esc(p.id) + '"><div class="hd"><div><b>' + esc(p.name) + '</b> · ' + esc(p.type) +
+      '<br>' + rangeTxt(p) + ' · <b>' + p.days + ' hari kerja</b>' + (p.reason ? '<br><span class="muted">Alasan: ' + esc(p.reason) + '</span>' : '') +
+      '</div><div class="muted">Diajukan ' + esc(p.submitted) + '<br>Sisa cuti ' + p.start.slice(0, 4) + ': <b>' + esc(p.balance) + '</b> → ' + (p.balance - p.days) + '</div></div>' +
+      '<input placeholder="Catatan untuk karyawan (opsional)"><div class="bar"><button data-d="Disetujui">Setujui</button><button class="ghost" data-d="Ditolak">Tolak</button></div></div>').join('')
+      : '<p class="muted">Tidak ada pengajuan yang menunggu.</p>';
+    $('lvPending').querySelectorAll('.pend button').forEach(b => b.onclick = () => decide(b.closest('.pend').dataset.id, b.dataset.d, b.closest('.pend').querySelector('input').value));
+    $('lvMonth').innerHTML = '<tr><th>Nama</th><th>Jenis</th><th>Tanggal</th><th class="num">Hari</th><th>Dibayar</th><th>Surat</th><th>Status</th><th></th></tr>' +
+      (r.month.length ? r.month.map(l => '<tr><td><b>' + esc(l.name) + '</b></td><td>' + esc(l.type) + (l.reason ? '<br><span class="muted">' + esc(l.reason) + '</span>' : '') + '</td><td>' + rangeTxt(l) + '</td><td class="num">' + l.days +
+        '</td><td>' + esc(l.paid || (l.status === 'Menunggu' ? '—' : '')) + '</td><td>' + (l.letterUrl ? '<a href="' + esc(l.letterUrl) + '">📄 Lihat</a>' : '') + '</td><td>' + stTag(l.status) +
+        (l.hrNote ? '<br><span class="muted">' + esc(l.hrNote) + '</span>' : '') + '</td><td>' +
+        (['Tercatat', 'Disetujui'].indexOf(l.status) >= 0 ? '<button class="small ghost" data-x="' + esc(l.id) + '">' + (l.type === 'Sakit' ? 'Tolak' : 'Batalkan') + '</button>' : '') + '</td></tr>').join('')
+        : '<tr><td colspan="8" class="muted">Belum ada cuti/sakit di bulan ini.</td></tr>');
+    $('lvMonth').querySelectorAll('button[data-x]').forEach(b => { const label = b.textContent; b.onclick = () => {
+      if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Yakin?'; setTimeout(() => { b.dataset.armed = ''; b.textContent = label; }, 4000); return; }
+      decide(b.dataset.x, label === 'Tolak' ? 'Ditolak' : 'Dibatalkan', label === 'Tolak' ? 'Ditolak oleh HRD' : 'Dibatalkan oleh HRD');
+    }; });
+    $('balTitle').textContent = 'Sisa cuti tahunan ' + r.ym.slice(0, 4);
+    $('lvBal').innerHTML = '<tr><th>Nama</th><th class="num">Jatah</th><th class="num">Terpakai</th><th class="num">Menunggu</th><th class="num">Sisa</th></tr>' +
+      r.balances.map(b => '<tr><td><b>' + esc(b.name) + '</b>' + (b.joined ? '<br><span class="muted">masuk ' + esc(b.joined) + '</span>' : '') + '</td><td class="num">' + b.entitlement + '</td><td class="num">' + b.used +
+        '</td><td class="num">' + b.pending + '</td><td class="num"><b>' + b.remaining + '</b></td></tr>').join('');
+    $('holTitle').textContent = 'Libur nasional & cuti bersama ' + r.ym.slice(0, 4);
+    $('lvHol').innerHTML = '<tr><th>Tanggal</th><th>Keterangan</th><th>Jenis</th></tr>' + (r.holidays.length ? r.holidays.map(h => '<tr><td>' + esc(h.label) + '</td><td>' + esc(h.name) + '</td><td>' +
+      (h.type === 'Cuti Bersama' ? '<span class="tag warn">Cuti Bersama (kantor buka)</span>' : '<span class="tag ok">Libur Nasional</span>') + '</td></tr>').join('')
+      : '<tr><td colspan="3" class="muted">Belum ada data libur untuk tahun ini. Tambahkan di sheet Libur.</td></tr>');
+  } catch (e) { $('lvInfo').textContent = errText(e); }
+}
+async function decide(id, d, note) {
+  $('lvInfo').textContent = 'Menyimpan…';
+  try { await run('decideLeave', PIN, id, d, note || ''); $('lvInfo').textContent = 'Tersimpan: ' + d; loadLeave(); }
+  catch (e) { $('lvInfo').textContent = errText(e); }
+}
+function badge(n) { const b = $('pendBadge'); b.textContent = n; b.classList.toggle('hidden', !n); }
 
 /* ---------- Perangkat HP ---------- */
 const APP_URL = new URL('./', location.href).href;
@@ -226,6 +303,7 @@ async function login() {
     $('title').textContent = 'Admin Absensi — ' + company;
     $('login').classList.add('hidden'); $('main').classList.remove('hidden');
     loadDay();
+    run('listLeave', PIN, jktDate('ym')).then(r => badge(r.pending.length)).catch(() => {});
   } catch (e) { $('err').textContent = errText(e); }
 }
 
@@ -239,7 +317,8 @@ $('exportMonth').onclick = async () => {
   try { $('monthInfo').textContent = await run('exportRecapToSheet', PIN, $('ym').value); }
   catch (e) { $('monthInfo').textContent = errText(e); }
 };
-$('tabDay').onclick = () => tab('day'); $('tabMonth').onclick = () => tab('month'); $('tabDev').onclick = () => tab('dev');
+$('tabDay').onclick = () => tab('day'); $('tabMonth').onclick = () => tab('month'); $('tabDev').onclick = () => tab('dev'); $('tabLeave').onclick = () => tab('leave');
+$('lvLoad').onclick = loadLeave; $('lvYm').value = jktDate('ym');
 try { const p = sessionStorage.getItem('absen_admin'); if (p) { $('apin').value = p; login(); } } catch (e) {}
 </script>
 </body>
