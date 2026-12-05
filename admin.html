@@ -104,8 +104,9 @@
 
     <div id="dev" class="card hidden">
       <div class="bar"><b>HP staff</b><span class="muted">Setiap staff mengaktifkan HP-nya sekali dengan QR dari sini. Reset jika HP hilang/ganti.</span></div>
+      <p id="devInfo" class="muted"></p>
       <div class="tw"><table id="devTable"></table></div>
-      <p class="muted" style="margin-top:10px">Tambah staff baru di sheet <b>Staff</b> dulu, lalu muat ulang tab ini.</p>
+      <p class="muted" style="margin-top:10px">Pengingat: staff menekan <b>Aktifkan</b> di aplikasinya sekali. Jam kirim diatur di sheet <b>Settings</b> (PENGINGAT_MASUK / PENGINGAT_PULANG).<br>Tambah staff baru di sheet <b>Staff</b> dulu, lalu muat ulang tab ini.</p>
     </div>
 
     <div id="month" class="card hidden">
@@ -186,9 +187,9 @@ async function loadDay() {
       (r.holiday.type === 'Cuti Bersama' ? ' — kantor tetap buka; yang tidak masuk harus mengajukan cuti bersama.' : ' — bukan hari kerja.') + '</div>'
       : (!r.workday ? '<div class="holbar">Bukan hari kerja.</div>' : '');
     $('dayTable').innerHTML = (banner ? '<caption style="caption-side:top;text-align:left">' + banner + '</caption>' : '') +
-      '<tr><th>Nama</th><th>Masuk</th><th>Istirahat</th><th>Pulang</th></tr>' +
+      '<tr><th>Nama</th><th>Masuk</th>' + (r.breakCheckin ? '<th>Istirahat</th>' : '') + '<th>Pulang</th></tr>' +
       r.list.map(o => '<tr><td><b>' + esc(o.name) + '</b>' + (o.position || o.dept ? '<br><span class="muted">' + esc([o.position, o.dept].filter(Boolean).join(' · ')) + '</span>' : '') +
-        '</td><td>' + cell(o.Masuk, o) + '</td><td>' + cell(o.Istirahat) + '</td><td>' + cell(o.Pulang) +
+        '</td><td>' + cell(o.Masuk, o) + '</td>' + (r.breakCheckin ? '<td>' + cell(o.Istirahat) + '</td>' : '') + '<td>' + cell(o.Pulang) +
         (o.lembur && o.lembur.hours ? '<br><span class="tag info">Lembur ' + o.lembur.hours + ' jam · Rp ' + o.lembur.amount.toLocaleString('id-ID') + '</span>' : '') + '</td></tr>').join('');
     $('dayInfo').textContent = '';
   } catch (e) { $('dayInfo').textContent = errText(e); }
@@ -263,11 +264,19 @@ async function loadDevices() {
   $('devTable').innerHTML = '<tr><td class="muted">Memuat…</td></tr>';
   try {
     const rows = await run('listDevices', PIN);
-    $('devTable').innerHTML = '<tr><th>Nama</th><th>Status HP</th><th></th></tr>' + rows.map((r, i) =>
+    $('devTable').innerHTML = '<tr><th>Nama</th><th>Status HP</th><th>Pengingat</th><th></th></tr>' + rows.map((r, i) =>
       '<tr><td><b>' + esc(r.name) + '</b>' + (r.active ? '' : ' <span class="tag miss">Nonaktif</span>') + '</td><td>' +
       (r.linked ? '<span class="tag ok">Terhubung</span><br><span class="muted">' + esc(r.linkedAt) + '</span>'
         : r.hasToken ? '<span class="tag warn">QR dibuat, belum dipakai</span>' : '<span class="tag miss">Belum</span>') +
+      '</td><td>' + (r.push ? '<span class="tag ok">Aktif</span> <button class="small ghost" data-t="' + i + '">Tes</button>' : '<span class="muted">Belum aktif</span>') +
       '</td><td><button class="small' + (r.linked ? ' ghost' : '') + '" data-i="' + i + '">' + (r.linked ? 'Reset & QR baru' : 'Buat QR') + '</button></td></tr>').join('');
+    $('devTable').querySelectorAll('button[data-t]').forEach(b => b.onclick = async () => {
+      const r = rows[Number(b.dataset.t)];
+      b.disabled = true; b.textContent = 'Mengirim…';
+      try { await run('testPush', PIN, r.name); b.textContent = 'Terkirim ✓'; }
+      catch (e) { b.textContent = 'Gagal'; $('devInfo').textContent = r.name + ': ' + errText(e); }
+      setTimeout(() => { b.disabled = false; b.textContent = 'Tes'; }, 4000);
+    });
     $('devTable').querySelectorAll('button[data-i]').forEach(b => b.onclick = () => {
       const r = rows[Number(b.dataset.i)];
       if (r.linked && b.dataset.armed !== '1') {   // linked phone: ask for a second click

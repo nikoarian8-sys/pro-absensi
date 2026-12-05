@@ -27,7 +27,9 @@
   select, input { width:100%; font-size:17px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); margin-bottom:12px; }
   .btns { display:grid; gap:10px; }
   .tbtn { display:flex; align-items:center; gap:14px; width:100%; padding:14px 16px; border-radius:12px; border:2px solid var(--pri); background:#fff; color:var(--ink); font-size:17px; text-align:left; cursor:pointer; }
-  .tbtn .ic { font-size:26px; }
+  .tbtn .ic { font-size:26px; width:40px; height:40px; display:flex; align-items:center; justify-content:center; flex:none; }
+  .tbtn .ic img { width:40px; height:40px; display:block; }
+  .tbtn.done .ic img { opacity:.45; }
   .tbtn:not(.done):active { background:#fdf2f3; }
   .tbtn .t { font-weight:700; display:block; }
   .tbtn .s { font-size:13px; color:var(--muted); }
@@ -48,6 +50,10 @@
   .who { display:flex; justify-content:space-between; align-items:center; gap:10px; }
   .who .lbl { display:block; font-size:12px; color:var(--muted); font-weight:600; }
   .who b { font-size:20px; }
+  .pushrow { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); display:flex; align-items:center; gap:10px; font-size:14px; }
+  .pushrow .txt { flex:1; }
+  .pushrow button { width:auto; padding:9px 14px; font-size:14px; margin:0; border:0; border-radius:10px; font-weight:700; cursor:pointer; }
+  .pushrow.off { background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px 12px; }
   .badge { display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:#15803d; background:#dcfce7; padding:4px 9px; border-radius:999px; white-space:nowrap; }
   .ibtn { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
   .ibtn svg { width:18px; height:18px; flex:none; }
@@ -102,6 +108,7 @@
       <div><span class="lbl">Absen sebagai</span><b id="whoName">—</b><span class="lbl" id="whoPos" style="font-weight:500"></span></div>
       <span class="badge"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>HP terdaftar</span>
     </div>
+    <div id="pushRow" class="pushrow hidden"></div>
     <input type="hidden" id="name">
   </section>
 
@@ -176,9 +183,9 @@
 
 <script>
 const TYPES = [
-  { key: 'Masuk', icon: '☀️', label: 'Absen Masuk' },
+  { key: 'Masuk', icon: '<img src="data:image/png;base64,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" alt="">', label: 'Absen Masuk' },
   { key: 'Istirahat', icon: '🍱', label: 'Absen Istirahat' },
-  { key: 'Pulang', icon: '🏠', label: 'Absen Pulang' },
+  { key: 'Pulang', icon: '<img src="data:image/png;base64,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" alt="">', label: 'Absen Pulang' },
 ];
 const $ = id => document.getElementById(id);
 const ICON_DL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>';
@@ -234,7 +241,7 @@ function renderButtons() {
     : h ? '<div class="note hol"><b>Cuti bersama</b> (' + h.name + '): kantor tetap buka. Jika tidak masuk, ajukan Cuti Bersama di bawah.</div>'
     : todayStatus._workday === false ? '<div class="note hol">Hari ini bukan hari kerja.</div>' : '';
   const queued = pendingList().map(x => x.payload.type);
-  TYPES.forEach(t => {
+  shownTypes().forEach(t => {
     const done = todayStatus[t.key] || (queued.indexOf(t.key) >= 0 ? { time: '', status: 'Menunggu sinyal — tersimpan di HP' } : null);
     const b = document.createElement('button');
     b.className = 'tbtn' + (done ? ' done' : '');
@@ -275,7 +282,9 @@ function getGps() {
 function startCapture(type) {
   if (!$('name').value) { msg('Pilih nama terlebih dahulu.', 'err'); return; }
   msg('');
+  if (currentType !== type) faceFails = 0;
   currentType = type;
+  loadFace();
   gpsPromise = getGps();          // start GPS while the camera is open
   $('cam').value = '';
   $('cam').click();                // must stay inside the tap handler
@@ -294,6 +303,46 @@ function makeThumb(dataUrl) {
     i.onerror = () => res(null);
     i.src = dataUrl;
   });
+}
+
+/* ---------- Face check: the selfie must contain a face (runs on the phone, no photo leaves it for this) ---------- */
+const FACE_CDN = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/';
+let facePromise = null, faceFails = 0, faceResult = '';
+function loadFace() {
+  if (facePromise) return facePromise;
+  facePromise = new Promise(res => {
+    if (window.faceapi) return res(true);
+    const sc = document.createElement('script');
+    sc.src = FACE_CDN + 'dist/face-api.js'; sc.async = true;
+    sc.onload = async () => {
+      try {
+        try { await faceapi.tf.setBackend('webgl'); } catch (e) { await faceapi.tf.setBackend('cpu'); }
+        await faceapi.tf.ready();
+        await faceapi.nets.tinyFaceDetector.loadFromUri(FACE_CDN + 'model');
+        res(true);
+      } catch (e) { console.warn('face model', e); res(false); }
+    };
+    sc.onerror = () => res(false);
+    document.head.appendChild(sc);
+  }).then(ok => { if (!ok) facePromise = null; return ok; });   // retry next time if it failed (e.g. no signal)
+  return facePromise;
+}
+/** 'ok' = face found, 'none' = no face, 'unchecked' = detector unavailable (offline / old phone). */
+async function checkFace(file) {
+  const ok = await Promise.race([loadFace(), new Promise(r => setTimeout(() => r(false), 20000))]);
+  if (!ok) return 'unchecked';
+  try {
+    const img = await loadImg(file);
+    const k = Math.min(1, 720 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    for (const o of [{ inputSize: 416, scoreThreshold: 0.45 }, { inputSize: 608, scoreThreshold: 0.3 }]) {
+      const found = await faceapi.detectAllFaces(c, new faceapi.TinyFaceDetectorOptions(o));
+      if (found.length) return 'ok';
+    }
+    return 'none';
+  } catch (e) { console.warn('face check', e); return 'unchecked'; }
 }
 
 function loadImg(file) {
@@ -386,6 +435,18 @@ $('cam').addEventListener('change', async () => {
   const file = $('cam').files[0];
   if (!file) return;
   try {
+    busy(true, 'Memeriksa wajah…');
+    faceResult = await checkFace(file);
+    if (faceResult === 'none') {
+      faceFails++;
+      if (faceFails < 2) {
+        busy(false);
+        msg('<b>Wajah tidak terdeteksi.</b> Foto ulang dengan wajah menghadap kamera dan cukup terang.' +
+          '<div class="row"><button id="faceRetry">Foto Ulang</button></div>', 'err');
+        $('faceRetry').onclick = () => startCapture(currentType);
+        return;
+      }
+    }
     busy(true, 'Mengambil lokasi GPS…');
     geo = await gpsPromise;
     if (geo.error && init.requireGps) { busy(false); msg(geo.error + '<br>Absen membutuhkan lokasi.', 'err'); return; }
@@ -405,6 +466,7 @@ $('cam').addEventListener('change', async () => {
     thumb = await makeThumb(stamped);
     $('previewImg').src = stamped;
     $('locInfo').textContent = geo.lat ? (geo.address || (geo.lat.toFixed(5) + ', ' + geo.lng.toFixed(5))) : (geo.error || '');
+    if (faceResult === 'none') msg('Wajah masih tidak terdeteksi. Absen tetap bisa dikirim, tetapi <b>ditandai untuk diperiksa HRD</b>.', 'warn');
     $('preview').classList.remove('hidden');
     $('btnCard').classList.add('hidden');
     $('preview').scrollIntoView({ behavior: 'smooth' });
@@ -467,7 +529,7 @@ $('send').onclick = async () => {
   const payload = {
     type: currentType, capturedAt: captureMs,
     lat: geo.lat || '', lng: geo.lng || '', acc: geo.acc || '', address: geo.address || '',
-    image: stamped, thumb: thumb, ua: navigator.userAgent,
+    image: stamped, thumb: thumb, ua: navigator.userAgent, face: faceResult,
   };
   const g = { lat: geo.lat, lng: geo.lng, address: geo.address };
   try {
@@ -475,7 +537,7 @@ $('send').onclick = async () => {
     const r = await run('submitAttendance', Object.assign({ auth: AUTH }, payload));
     $('preview').classList.add('hidden'); $('btnCard').classList.remove('hidden');
     await onSubmitted(r, stamped, g, false);
-    stamped = null;
+    stamped = null; faceFails = 0;
     await loadStatus();
   } catch (e) {
     if (isNetErr(e)) {
@@ -551,7 +613,10 @@ function addReceiptBadge(dataUrl, id, sig) {
   });
 }
 
-const TKEYS = ['Masuk', 'Istirahat', 'Pulang'];
+const TKEYS = ['Masuk', 'Istirahat', 'Pulang'];            // all types (for verification codes)
+const showBreak = () => !!(init && init.breakCheckin);      // HR can switch Istirahat back on in Settings
+const SKEYS = () => TKEYS.filter(t => t !== 'Istirahat' || showBreak());
+function shownTypes() { return TYPES.filter(t => t.key !== 'Istirahat' || showBreak()); }
 const fmtDay = d => new Date(d + 'T12:00:00+07:00').toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'short', day: '2-digit', month: 'short' });
 
 async function loadHistory() {
@@ -586,8 +651,8 @@ function renderHistory(name, ym, server, local, err) {
     '<br><small>Dihitung per jam penuh setelah ' + ot.after + ' jam sejak absen Masuk (termasuk istirahat).</small></div>';
   if (!list.length) h += '<p class="small">Belum ada absen di bulan ini.</p>';
   list.forEach(d => {
-    h += '<div class="day"><div class="dt">' + fmtDay(d.date) + (d.jamKerja != null ? '<span>' + d.jamKerja + ' jam' + (d.lembur ? ' · lembur ' + d.lembur + ' jam' : '') + '</span>' : '') + '</div><div class="cells">';
-    TKEYS.forEach(t => {
+    h += '<div class="day"><div class="dt">' + fmtDay(d.date) + (d.jamKerja != null ? '<span>' + d.jamKerja + ' jam' + (d.lembur ? ' · lembur ' + d.lembur + ' jam' : '') + '</span>' : '') + '</div><div class="cells" style="grid-template-columns:repeat(' + SKEYS().length + ',1fr)">';
+    SKEYS().forEach(t => {
       const c = d[t];
       if (!c) { h += '<div class="cell miss">' + t + '<span class="t">—</span></div>'; return; }
       const cls = c.src === 'local' ? 'local' : (/Terlambat|Cepat|Luar/.test(c.status) ? 'warn' : '');
@@ -604,7 +669,7 @@ function renderHistory(name, ym, server, local, err) {
   list.forEach(d => TKEYS.forEach(t => { const c = d[t]; if (c && c.receipt && c.sig) entries.push([c.receipt, c.time, t, c.sig]); }));
   const link = (/^https?:/.test(location.protocol) ? new URL('cek.html', location.href).href : 'https://nikoarian8-sys.github.io/pro-absensi/cek.html') + '?r=' + b64url(JSON.stringify({ n: name, e: entries }));
   const company = init ? init.company : '';
-  const lines = list.slice().reverse().map(d => fmtDay(d.date) + ': ' + TKEYS.map(t => {
+  const lines = list.slice().reverse().map(d => fmtDay(d.date) + ': ' + SKEYS().map(t => {
     const c = d[t]; if (!c) return t + ' -';
     return t + ' ' + c.time + (c.receipt ? ' [' + c.receipt + ' / ' + (c.sig || '?') + ']' : ' (tanpa kode)') + (c.src === 'local' ? ' ⚠' : '');
   }).join(' | ') + (d.lembur ? ' | Lembur ' + d.lembur + ' jam' : ''));
@@ -781,6 +846,83 @@ function deviceId() {
 function getAuth() { try { return JSON.parse(localStorage.getItem('absen_auth') || 'null'); } catch (e) { return null; } }
 function setAuth(a) { try { a ? localStorage.setItem('absen_auth', JSON.stringify(a)) : localStorage.removeItem('absen_auth'); } catch (e) {} }
 
+/* ---------- Pengingat (notifikasi HP) ---------- */
+const PUSH_OK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let swReg = null;
+function b64ToBytes(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+async function getSwReg() {
+  if (!swReg) swReg = await navigator.serviceWorker.register('sw.js');
+  return swReg;
+}
+async function pushSub() {
+  if (!PUSH_OK || Notification.permission !== 'granted') return null;
+  try { return await (await getSwReg()).pushManager.getSubscription(); } catch (e) { return null; }
+}
+function deviceLabel() { const u = navigator.userAgent; return IS_IOS ? 'iPhone' : (/Android/.test(u) ? 'Android' : 'Lainnya'); }
+async function renderPush() {
+  const row = $('pushRow');
+  row.classList.remove('hidden', 'off');
+  if (!PUSH_OK) {
+    row.innerHTML = '<span class="txt">🔔 ' + (IS_IOS && !navigator.standalone
+      ? 'Untuk pengingat absen, buka aplikasi dari ikon di <b>Layar Utama</b>.'
+      : 'HP/browser ini tidak mendukung notifikasi pengingat.') + '</span>';
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    row.classList.add('off');
+    row.innerHTML = '<span class="txt">🔕 Notifikasi diblokir. ' + (IS_IOS ? 'Buka <b>Pengaturan → Notifikasi → Absensi PRO</b> → Izinkan.'
+      : 'Ketuk ikon di kiri alamat situs → <b>Notifikasi: Izinkan</b>, lalu muat ulang.') + '</span>';
+    return;
+  }
+  const sub = await pushSub();
+  if (sub) {
+    row.innerHTML = '<span class="txt">🔔 Pengingat absen <b>aktif</b></span><button class="secondary" id="pushOff">Matikan</button>';
+    $('pushOff').onclick = pushDisable;
+  } else {
+    row.classList.add('off');
+    row.innerHTML = '<span class="txt">🔔 Aktifkan pengingat agar tidak lupa absen Masuk & Pulang.</span><button class="primary" id="pushOn">Aktifkan</button>';
+    $('pushOn').onclick = pushEnable;
+  }
+}
+async function pushEnable() {
+  try {
+    const perm = await Notification.requestPermission();     // must run directly from the tap
+    if (perm !== 'granted') { renderPush(); return; }
+    busy(true, 'Mengaktifkan pengingat…');
+    const reg = await getSwReg();
+    await navigator.serviceWorker.ready;
+    let key = store('absen_vapid');
+    if (!key) key = store('absen_vapid', await run('getPushKey'));
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+    await run('savePush', AUTH, sub.toJSON(), deviceLabel());
+    store('absen_push_sync', new Date().toISOString().slice(0, 10));
+    msg('Pengingat aktif. Anda akan diingatkan jika belum absen.', 'ok');
+  } catch (e) {
+    msg('Pengingat gagal diaktifkan: ' + errText(e), 'err');
+  } finally { busy(false); renderPush(); }
+}
+async function pushDisable() {
+  try {
+    busy(true, 'Mematikan pengingat…');
+    const sub = await pushSub();
+    if (sub) await sub.unsubscribe();
+    await run('removePush', AUTH);
+  } catch (e) { msg(errText(e), 'err'); }
+  finally { busy(false); renderPush(); }
+}
+/** Once a day, re-send the subscription so the server list stays correct (e.g. after the browser renewed it). */
+async function pushSync() {
+  const sub = await pushSub();
+  if (!sub) return;
+  const today = new Date().toISOString().slice(0, 10);
+  if (store('absen_push_sync') === today) return;
+  try { await run('savePush', AUTH, sub.toJSON(), deviceLabel()); store('absen_push_sync', today); } catch (e) {}
+}
+
 function enterApp(a) {
   AUTH = { token: a.token, device: a.device };
   $('name').value = a.name; $('whoName').textContent = a.name;
@@ -790,6 +932,8 @@ function enterApp(a) {
   loadStatus();
   loadLeave();
   setTimeout(() => flushPending(), 1500);
+  setTimeout(loadFace, 3000);
+  renderPush().then(pushSync);   // download the face detector in the background (cached after the first time)
 }
 
 function showActivate(code, note) {
