@@ -187,7 +187,9 @@ async function loadDay() {
       : (!r.workday ? '<div class="holbar">Bukan hari kerja.</div>' : '');
     $('dayTable').innerHTML = (banner ? '<caption style="caption-side:top;text-align:left">' + banner + '</caption>' : '') +
       '<tr><th>Nama</th><th>Masuk</th><th>Istirahat</th><th>Pulang</th></tr>' +
-      r.list.map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td>' + cell(o.Masuk, o) + '</td><td>' + cell(o.Istirahat) + '</td><td>' + cell(o.Pulang) + '</td></tr>').join('');
+      r.list.map(o => '<tr><td><b>' + esc(o.name) + '</b>' + (o.position || o.dept ? '<br><span class="muted">' + esc([o.position, o.dept].filter(Boolean).join(' · ')) + '</span>' : '') +
+        '</td><td>' + cell(o.Masuk, o) + '</td><td>' + cell(o.Istirahat) + '</td><td>' + cell(o.Pulang) +
+        (o.lembur && o.lembur.hours ? '<br><span class="tag info">Lembur ' + o.lembur.hours + ' jam · Rp ' + o.lembur.amount.toLocaleString('id-ID') + '</span>' : '') + '</td></tr>').join('');
     $('dayInfo').textContent = '';
   } catch (e) { $('dayInfo').textContent = errText(e); }
 }
@@ -196,8 +198,8 @@ async function loadMonth() {
   $('monthInfo').textContent = 'Memuat…';
   try {
     const r = await run('getMonthlyRecap', PIN, $('ym').value);
-    $('monthTable').innerHTML = '<tr>' + r.cols.map((c, i) => '<th' + (i ? ' class="num" style="white-space:normal;min-width:70px"' : '') + '>' + esc(c[1]) + '</th>').join('') + '</tr>' +
-      r.rows.map(o => '<tr>' + r.cols.map((c, i) => i ? '<td class="num"' + ((c[0] === 'tidakDibayar' || c[0] === 'alpa') && o[c[0]] ? ' style="color:#b91c1c;font-weight:700"' : '') + '>' + esc(o[c[0]]) + '</td>' : '<td><b>' + esc(o.name) + '</b></td>').join('') + '</tr>').join('');
+    $('monthTable').innerHTML = '<tr>' + r.cols.map((c, i) => '<th' + (i > 2 ? ' class="num" style="white-space:normal;min-width:70px"' : '') + '>' + esc(c[1]) + '</th>').join('') + '</tr>' +
+      r.rows.map(o => '<tr>' + r.cols.map((c, i) => i ? '<td' + (i > 2 ? ' class="num"' : '') + ((c[0] === 'tidakDibayar' || c[0] === 'alpa') && o[c[0]] ? ' style="color:#b91c1c;font-weight:700"' : '') + '>' + esc(c[0] === 'lemburRp' && o[c[0]] !== '' ? Number(o[c[0]]).toLocaleString('id-ID') : o[c[0]]) + '</td>' : '<td><b>' + esc(o.name) + '</b></td>').join('') + '</tr>').join('');
     $('monthInfo').textContent = 'Alpa = hari kerja tanpa absen & tanpa cuti. Hari ini belum dihitung alpa.';
   } catch (e) { $('monthInfo').textContent = errText(e); }
 }
@@ -256,7 +258,7 @@ async function decide(id, d, note) {
 function badge(n) { const b = $('pendBadge'); b.textContent = n; b.classList.toggle('hidden', !n); }
 
 /* ---------- Perangkat HP ---------- */
-const APP_URL = new URL('./', location.href).href;
+const APP_URL = /^https?:/.test(location.protocol) ? new URL('./', location.href).href : 'https://nikoarian8-sys.github.io/pro-absensi/';
 async function loadDevices() {
   $('devTable').innerHTML = '<tr><td class="muted">Memuat…</td></tr>';
   try {

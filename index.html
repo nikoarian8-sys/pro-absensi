@@ -99,7 +99,7 @@
 
   <section class="card hidden" id="whoCard">
     <div class="who">
-      <div><span class="lbl">Absen sebagai</span><b id="whoName">—</b></div>
+      <div><span class="lbl">Absen sebagai</span><b id="whoName">—</b><span class="lbl" id="whoPos" style="font-weight:500"></span></div>
       <span class="badge"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>HP terdaftar</span>
     </div>
     <input type="hidden" id="name">
@@ -219,6 +219,15 @@ function tick() { const d = now(); $('clock').textContent = fmtTimeSec(d); $('to
 
 function renderButtons() {
   const box = $('btns'); box.innerHTML = '';
+  const me = todayStatus._me || {};
+  $('whoPos').textContent = [me.position, me.dept].filter(Boolean).join(' · ');
+  // Drivers with overtime: show when overtime starts (Masuk + LEMBUR_SETELAH_JAM hours)
+  let otStart = '';
+  if (me.ot && todayStatus.Masuk && todayStatus.Masuk.time) {
+    const p = todayStatus.Masuk.time.split(':').map(Number);
+    const m = p[0] * 60 + p[1] + me.ot.after * 60;
+    otStart = ('0' + Math.floor(m / 60) % 24).slice(-2) + ':' + ('0' + m % 60).slice(-2);
+  }
   const h = todayStatus._holiday, l = todayStatus._leave;
   $('dayNote').innerHTML = l ? '<div class="note lv">Hari ini Anda tercatat <b>' + l.type + '</b> (' + (l.paid ? 'dibayar' : 'tidak dibayar') + '). Tidak perlu absen.</div>'
     : h && h.type === 'Libur Nasional' ? '<div class="note hol">Hari ini <b>libur nasional</b>: ' + h.name + '.</div>'
@@ -230,7 +239,8 @@ function renderButtons() {
     const b = document.createElement('button');
     b.className = 'tbtn' + (done ? ' done' : '');
     b.innerHTML = '<span class="ic">' + t.icon + '</span><span><span class="t">' + t.label + '</span><span class="s">' +
-      (done ? (done.time ? 'Sudah ' + done.time.slice(0, 5) + ' · ' : '⏳ ') + done.status : 'Jadwal ' + (init ? init.schedule[t.key] : '')) + '</span></span>';
+      (done ? (done.time ? 'Sudah ' + done.time.slice(0, 5) + ' · ' : '⏳ ') + done.status : 'Jadwal ' + (init ? init.schedule[t.key] : '') +
+        (t.key === 'Pulang' && otStart ? ' · lembur mulai ' + otStart : '')) + '</span></span>';
     if (!done) b.onclick = () => startCapture(t.key);
     box.appendChild(b);
   });
@@ -413,6 +423,7 @@ async function onSubmitted(r, img, g, resent) {
   const proof = await addReceiptBadge(img, r.receipt, r.sig);
   lastFile = await dataUrlToFile(proof, 'Absen_' + r.date + '_' + r.type + '_' + r.name.replace(/\W+/g, '_') + '.jpg');
   msg('<b>Absen ' + r.type + ' berhasil' + (resent ? ' (terkirim setelah sinyal kembali)' : '') + '</b><br>' + r.name + ' · ' + r.time + ' · ' + r.status +
+    (r.lembur ? '<br>Lembur hari ini: <b>' + r.lembur.hours + ' jam</b>' + (r.lembur.hours ? ' (' + rupiah(r.lembur.amount) + ')' : '') : '') +
     '<br>ID Bukti: <b>' + r.receipt + '</b> · Kode: <b>' + r.sig + '</b>' +
     '<div class="row"><button class="secondary ibtn" id="savePhoto">' + ICON_DL + 'Simpan Foto</button><button class="secondary ibtn" id="sharePhoto">' + ICON_SHARE + 'Bagikan</button></div>', kind);
   $('savePhoto').onclick = () => saveFile(lastFile);
@@ -489,6 +500,8 @@ $('send').onclick = async () => {
 };
 
 /* ---------- Bukti & riwayat ---------- */
+const rupiah = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+
 const RKEY = 'absen_receipts';
 function receipts() { try { return JSON.parse(localStorage.getItem(RKEY) || '[]'); } catch (e) { return []; } }
 function saveReceipt(r) {
@@ -553,7 +566,7 @@ async function loadHistory() {
 
 function renderHistory(name, ym, server, local, err) {
   const days = {};
-  (server ? server.days : []).forEach(d => { days[d.date] = { date: d.date, jamKerja: d.jamKerja }; TKEYS.forEach(t => { if (d[t]) days[d.date][t] = Object.assign({ src: 'server' }, d[t]); }); });
+  (server ? server.days : []).forEach(d => { days[d.date] = { date: d.date, jamKerja: d.jamKerja, lembur: d.lembur }; TKEYS.forEach(t => { if (d[t]) days[d.date][t] = Object.assign({ src: 'server' }, d[t]); }); });
   let localOnly = 0;
   local.forEach(r => {
     const d = days[r.date] = days[r.date] || { date: r.date };
@@ -568,9 +581,12 @@ function renderHistory(name, ym, server, local, err) {
   if (err) h += '<div class="msg warn" style="margin-top:12px">' + (/HRD/.test(err) ? err : 'Server tidak bisa dihubungi (' + err + ').') + '<br>Menampilkan bukti yang tersimpan di HP ini.</div>';
   if (localOnly) h += '<div class="msg err" style="margin-top:12px"><b>' + localOnly + ' absen ada di HP tapi tidak ada di server.</b> Tunjukkan ke HRD beserta ID Bukti-nya.</div>';
   h += '<div class="sum"><div><b>' + hadir + '</b>Hari hadir</div><div><b>' + telat + '</b>Terlambat</div><div><b>' + (Math.round(jam * 10) / 10) + '</b>Jam kerja</div></div>';
+  const ot = server && server.ot;
+  if (ot) h += '<div class="note lv" style="margin-top:0">Lembur bulan ini: <b>' + ot.hours + ' jam</b> × ' + rupiah(ot.rate) + ' = <b>' + rupiah(ot.amount) + '</b>' +
+    '<br><small>Dihitung per jam penuh setelah ' + ot.after + ' jam sejak absen Masuk (termasuk istirahat).</small></div>';
   if (!list.length) h += '<p class="small">Belum ada absen di bulan ini.</p>';
   list.forEach(d => {
-    h += '<div class="day"><div class="dt">' + fmtDay(d.date) + (d.jamKerja != null ? '<span>' + d.jamKerja + ' jam</span>' : '') + '</div><div class="cells">';
+    h += '<div class="day"><div class="dt">' + fmtDay(d.date) + (d.jamKerja != null ? '<span>' + d.jamKerja + ' jam' + (d.lembur ? ' · lembur ' + d.lembur + ' jam' : '') + '</span>' : '') + '</div><div class="cells">';
     TKEYS.forEach(t => {
       const c = d[t];
       if (!c) { h += '<div class="cell miss">' + t + '<span class="t">—</span></div>'; return; }
@@ -586,17 +602,18 @@ function renderHistory(name, ym, server, local, err) {
 
   const entries = [];
   list.forEach(d => TKEYS.forEach(t => { const c = d[t]; if (c && c.receipt && c.sig) entries.push([c.receipt, c.time, t, c.sig]); }));
-  const link = new URL('cek.html', location.href).href + '?r=' + b64url(JSON.stringify({ n: name, e: entries }));
+  const link = (/^https?:/.test(location.protocol) ? new URL('cek.html', location.href).href : 'https://nikoarian8-sys.github.io/pro-absensi/cek.html') + '?r=' + b64url(JSON.stringify({ n: name, e: entries }));
   const company = init ? init.company : '';
   const lines = list.slice().reverse().map(d => fmtDay(d.date) + ': ' + TKEYS.map(t => {
     const c = d[t]; if (!c) return t + ' -';
     return t + ' ' + c.time + (c.receipt ? ' [' + c.receipt + ' / ' + (c.sig || '?') + ']' : ' (tanpa kode)') + (c.src === 'local' ? ' ⚠' : '');
-  }).join(' | '));
+  }).join(' | ') + (d.lembur ? ' | Lembur ' + d.lembur + ' jam' : ''));
   lastHistText = 'Rekap Absen ' + name + ' — ' + ym + '\n' + company + '\n' +
-    'Hadir ' + hadir + ' hari · Terlambat ' + telat + 'x · ' + (Math.round(jam * 10) / 10) + ' jam kerja\n\n' +
+    'Hadir ' + hadir + ' hari · Terlambat ' + telat + 'x · ' + (Math.round(jam * 10) / 10) + ' jam kerja\n' +
+    (ot ? 'Lembur ' + ot.hours + ' jam × ' + rupiah(ot.rate) + ' = ' + rupiah(ot.amount) + '\n' : '') + '\n' +
     lines.join('\n') + '\n\n✅ Cek keaslian (jangan percaya teks di atas tanpa cek):\n' + link;
   lastHistFile = null;
-  recapImage(name, ym, company, hadir, telat, jam, lines, link).then(f => lastHistFile = f);
+  recapImage(name, ym, company, hadir, telat, jam, lines, link, ot).then(f => lastHistFile = f);
   $('shareHist').onclick = () => shareFile(lastHistFile, lastHistText);
   $('saveHist').onclick = () => saveFile(lastHistFile);
 }
@@ -605,7 +622,7 @@ function b64url(str) {
   return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 // Recap as an image (for saving), including the verification link
-function recapImage(name, ym, company, hadir, telat, jam, lines, link) {
+function recapImage(name, ym, company, hadir, telat, jam, lines, link, ot) {
   const W = 1080, pad = 60, lh = 40;
   const c = document.createElement('canvas'), x = c.getContext('2d');
   x.font = '400 28px Roboto, Arial, sans-serif';
@@ -621,7 +638,8 @@ function recapImage(name, ym, company, hadir, telat, jam, lines, link) {
   x.fillStyle = '#fff'; x.font = '700 44px Roboto, Arial, sans-serif'; x.fillText('Rekap Absen ' + name, pad, 78);
   x.font = '400 28px Roboto, Arial, sans-serif'; x.fillText(company + ' · ' + ym, pad, 122);
   x.fillStyle = '#1d2330'; x.font = '700 30px Roboto, Arial, sans-serif';
-  x.fillText('Hadir ' + hadir + ' hari  ·  Terlambat ' + telat + 'x  ·  ' + (Math.round(jam * 10) / 10) + ' jam kerja', pad, 210);
+  x.fillText('Hadir ' + hadir + ' hari  ·  Terlambat ' + telat + 'x  ·  ' + (Math.round(jam * 10) / 10) + ' jam kerja' +
+    (ot ? '  ·  Lembur ' + ot.hours + ' jam = ' + rupiah(ot.amount) : ''), pad, 210);
   x.font = '400 22px Roboto, Arial, sans-serif'; x.fillStyle = '#6b7280';
   x.fillText('Dibuat ' + new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) + ' · [ID Bukti / Kode Verifikasi]', pad, 250);
   x.fillStyle = '#1d2330'; x.font = '400 28px Roboto, Arial, sans-serif';
