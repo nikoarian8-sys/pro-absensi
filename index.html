@@ -950,9 +950,10 @@ function showActivate(code, note) {
 }
 
 // Server says the phone is no longer valid (HR reset it, or used elsewhere) → back to activation
+let laterCode = '';
 function authFailed(e) {
   const t = errText(e);
-  if (/tidak berlaku|HP lain|belum terdaftar/.test(t)) { setAuth(null); showActivate('', t); }
+  if (/tidak berlaku|HP lain|belum terdaftar/.test(t)) { setAuth(null); showActivate(laterCode, t); laterCode = ''; }
 }
 
 $('actBtn').onclick = async () => {
@@ -967,7 +968,12 @@ $('actBtn').onclick = async () => {
     const a = { token: code, device: device, name: r.name };
     setAuth(a); msg('HP berhasil didaftarkan untuk <b>' + r.name + '</b>.', 'ok');
     enterApp(a);
-  } catch (e) { msg(errText(e), 'err'); }
+  } catch (e) {
+    const t = errText(e);
+    msg(/tidak berlaku/.test(t) && /[?&]a=/.test(location.search)
+      ? 'Kode ini sudah tidak berlaku — kemungkinan aplikasi dibuka dari <b>ikon atau link aktivasi lama</b>. Buka link aktivasi <b>terbaru</b> dari HRD.'
+      : t, 'err');
+  }
   finally { busy(false); }
 };
 
@@ -981,8 +987,12 @@ $('actBtn').onclick = async () => {
     tick(); setInterval(tick, 1000);
     const code = new URLSearchParams(location.search).get('a');
     const saved = getAuth();
-    if (saved && (!code || code === saved.token)) enterApp(saved);
-    else showActivate(code || '');
+    if (saved) {
+      // Already registered: always use the saved login. A different code in the address is usually an old
+      // activation link / home-screen icon; it is only offered if the saved login turns out to be invalid.
+      if (code && code !== saved.token) laterCode = code;
+      enterApp(saved);
+    } else showActivate(code || '');
   } catch (e) {
     msg('Gagal memuat: ' + errText(e), 'err');
   }
